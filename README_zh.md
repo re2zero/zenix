@@ -60,7 +60,6 @@ assets/
   prompts/                 编排器提示词（播种到配置目录）
 licenses/
   herdr/LICENSE            herdr 的 Apache-2.0 许可文本（随包发布）
-  ely/LICENSE              组件库的 MIT 许可文本（随包发布）
 vendor/                   端点协议与客户端（herdr-gpui 副本）+ daemon 版本 pin
 docs/ui/redesign/         界面设计提案（可交互 HTML）
 scripts/fetch-herdr.sh     下载 pin 的 herdr 发行版到 res/herdr（校验 SHA-256）
@@ -77,11 +76,13 @@ build.rs                   把 res/herdr 复制到客户端旁；release 按 pin
 
 | 依赖 | 许可证 | 关系 |
 |-----------|---------|-------------|
-| [GPUI（`gpui-pre`）](https://crates.io/crates/gpui-pre) | Apache-2.0 | 静态链接 UI 框架，钉 `=0.3.10` |
-| [ely 组件库](https://github.com/ELY-Open-Source/Ely-GPUI-Components) | MIT | 静态链接组件、对话与智能体组件，钉 `30c66fe` |
+| [GPUI（`gpui-pre`）](https://crates.io/crates/gpui-pre) | Apache-2.0 | 静态链接 UI 框架，钉 `=0.3.14` |
+| [dtk-gpui](https://github.com/re2zero/dtk-gpui) | MIT | DTK 壳件：窗口框、标题栏、调色板与控件，钉 `aa7b939` |
+| [gpui-kit](https://crates.io/crates/gpui-kit) | Apache-2.0 | 壳件所依赖的行为与组件层；其 assets 内置 Lucide 图标（ISC） |
 | [herdr](https://github.com/ogulcancelik/herdr) | Apache-2.0 | 独立二进制，socket IPC（mere aggregation） |
 | [herdr-protocol / herdr-client](vendor/) | Apache-2.0 | 内嵌端点协议与客户端（静态链接） |
-| [Inter](https://github.com/rsms/inter) · [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) · [IBM Plex Sans](https://github.com/IBM/plex) | SIL OFL-1.1 | 组件库字体（由组件库 assets 编译进二进制；zenix 不装字体，根节点沿用组件库的 UI 字体） |
+
+zenix 不在二进制中内嵌任何字体：UI 与终端字体都在启动时经 `font-kit` 从系统读取，因此包内不携带字体许可文本。
 
 zenix 本体使用 **GPL-3.0-or-later**（详见 [LICENSE](LICENSE)），第三方组件清单见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 

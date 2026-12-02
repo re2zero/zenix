@@ -25,40 +25,37 @@ Both are copies of the corresponding herdr-gpui crates, kept as **local source**
 records the upstream commit and the resync command, and the `NOTICE.md` files
 name what was adapted upstream and at which revision.
 
-## Statically linked component library
+## Statically linked DTK shell
 
-The shell, the terminal's chrome, the settings surface and the chat panel are
-built on the **ely** component library
-(<https://github.com/ELY-Open-Source/Ely-GPUI-Components>), pinned at commit
-`30c66fe` (`file:///home/zero/zero/up/Ely-GPUI-Components`; the pin is kept
-reachable by the library checkout's `zenix-pin-30c66fe` branch).
+The shell, the conversation panel, the settings surface and the terminal's
+chrome are built on the **DTK shell** — `dtk-gpui` v0.1.1
+(<https://github.com/re2zero/dtk-gpui>, consumed from a local checkout at
+`file:///home/zero/deeprs/dtk-gpui`, pinned at `aa7b939`) — and on **gpui-kit
+0.11.0**, the behavior layer it draws on.
 
-| Crates | Version | License | Shipped as |
+| Crates | Version | License | Notices |
 |---|---|---|---|
-| `ely-core`, `ely-chat`, `ely-agent`, `ely-settings` (direct dependencies) and their transitive `ely-canvas`, `ely-charts`, `ely-collab`, `ely-documents`, `ely-editor`, `ely-git` | 0.1.1 / `ely-core` 0.2.0 | MIT | compiled into the binary; license text at `licenses/ely/LICENSE`, shipped to `/usr/share/doc/zenix/ely/LICENSE` |
+| `dtk-gpui` and its workspace crates `theme`, `icons`, `widgets` | 0.1.1 (`aa7b939`) | MIT (the workspace manifest's declared license) | compiled into the binary; listed here and in the manifest |
+| `gpui-kit`, `gpui-kit-assets`, `gpui-component`, `gpui-component-macros` | 0.11.0 | Apache-2.0 | compiled into the binary; listed here and in the manifest |
+| Lucide icons (embedded by `gpui-kit-assets`) | — | ISC | bundled SVGs; `LICENSE-LUCIDE` travels in the `gpui-kit-assets` crate |
 
-The library builds on **GPUI** — the crates.io `gpui-pre*` 0.3.10 snapshot —
+The stack builds on **GPUI** — the crates.io `gpui-pre*` 0.3.14 snapshot —
 which is Apache-2.0 and is statically linked as well.
 
-The library's assets also carry its typefaces in the binary. zenix installs no
-font of its own; its root names the library's UI face once so inherited text
-follows Inter, and the terminal names the mono face for its cell grid. Each
-face is OFL-1.1, and its license text travels with the package:
-
-| Font | License | Shipped as |
-|---|---|---|
-| Inter (UI face) | SIL OFL-1.1 | embedded by `ely_core::Assets`; text at `licenses/ely/Inter-OFL.txt` → `/usr/share/doc/zenix/ely/Inter-OFL.txt` |
-| JetBrains Mono (mono face, the terminal's) | SIL OFL-1.1 | embedded by `ely_core::Assets`; text at `licenses/ely/JetBrainsMono-OFL.txt` → `/usr/share/doc/zenix/ely/JetBrainsMono-OFL.txt` |
-| IBM Plex Sans (the library's SVG text face) | SIL OFL-1.1 | embedded by `ely_core::Assets`; text at `licenses/ely/IBMPlexSans-OFL.txt` → `/usr/share/doc/zenix/ely/IBMPlexSans-OFL.txt` |
+zenix embeds no typeface and ships no asset file: the shell's icons are Rust
+assets inside `gpui-kit-assets` (see above), and every text face (UI and
+terminal mono alike) is read from the system through `font-kit` at startup.
+No font license travels with the package because no font is redistributed.
 
 ## Cargo dependencies
 
-The build resolves **595 normal dependencies** — 583 from crates.io, the 10
-`ely-*` crates from the component-library checkout above, and the two vendored
-herdr crates. The Linux dependency graph resolves the same crate set (596
-entries once zenix itself is counted). All are under permissive licenses — MIT,
-Apache-2.0, BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, Unlicense, CC0-1.0, 0BSD,
-MPL-2.0, CDLA-Permissive-2.0 — which are compatible with GPL-3.0-or-later.
+The build resolves **580 normal dependencies** — 574 from crates.io, the four
+`dtk-gpui` workspace crates from the pinned checkout above, and the two
+vendored herdr crates. The Linux dependency graph resolves the same crate set
+(581 entries once zenix itself is counted). All are under permissive licenses —
+MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, Unlicense, CC0-1.0,
+0BSD, MPL-2.0, CDLA-Permissive-2.0 — which are compatible with
+GPL-3.0-or-later.
 
 Two dependencies need an explicit election:
 

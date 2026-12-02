@@ -82,8 +82,6 @@ assets/
   prompts/                 Orchestrator prompt, seeded to the config dir / 编排器提示词（播种到配置目录）
 licenses/
   herdr/LICENSE            herdr's Apache-2.0 text, shipped in the package / herdr 许可文本
-  ely/LICENSE              The component library's MIT text, shipped in the package /
-                            组件库 MIT 许可文本
 vendor/                    Endpoint protocol + client (herdr-gpui copies) and the daemon pin /
                            端点协议与客户端（herdr-gpui 副本）+ daemon 版本 pin
 docs/ui/redesign/          The interface's design proposal (interactive HTML) / 界面设计提案
@@ -103,11 +101,14 @@ build.rs                   Copies res/herdr next to the client; release builds v
 
 | Dependency | License | Relationship / 关系 |
 |-----------|---------|-------------|
-| [GPUI (`gpui-pre`)](https://crates.io/crates/gpui-pre) | Apache-2.0 | Statically linked UI framework, pinned at `=0.3.10` / 静态链接 UI 框架 |
-| [ely component library](https://github.com/ELY-Open-Source/Ely-GPUI-Components) | MIT | Statically linked widgets, chat and agent components, pinned at `30c66fe` / 静态链接组件、对话与智能体组件 |
+| [GPUI (`gpui-pre`)](https://crates.io/crates/gpui-pre) | Apache-2.0 | Statically linked UI framework, pinned at `=0.3.14` / 静态链接 UI 框架 |
+| [dtk-gpui](https://github.com/re2zero/dtk-gpui) | MIT | The DTK shell — window frame, titlebar, palette and widgets, pinned at `aa7b939` / DTK 壳件（窗口框、标题栏、调色板与控件） |
+| [gpui-kit](https://crates.io/crates/gpui-kit) | Apache-2.0 | The behavior/component layer the shell draws on; its assets carry the Lucide icons (ISC) / 壳件所依赖的行为与组件层；其 assets 内置 Lucide 图标（ISC） |
 | [herdr](https://github.com/ogulcancelik/herdr) | Apache-2.0 | Bundled binary, socket IPC (mere aggregation) / 独立二进制，socket IPC |
 | [herdr-protocol / herdr-client](vendor/) | Apache-2.0 | Vendored endpoint protocol and client (statically linked) / 内嵌端点协议与客户端 |
-| [Inter](https://github.com/rsms/inter) · [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) · [IBM Plex Sans](https://github.com/IBM/plex) | SIL OFL-1.1 | The component library's faces, compiled in by its assets; zenix installs no face of its own and names the library's UI face once at the root / 组件库字体（由组件库 assets 编译进二进制；zenix 不装字体，根节点沿用组件库的 UI 字体） |
+
+zenix embeds no typeface: every UI and terminal face is read from the system
+through `font-kit` at startup, so no font license travels with the package.
 
 zenix itself is licensed under **GPL-3.0-or-later** (see [LICENSE](LICENSE)); the full
 third-party inventory is in [THIRD-PARTY.md](THIRD-PARTY.md).

@@ -45,20 +45,6 @@ reqwest = { version = "0.12", features = ["json", "stream"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "io-util", "process"] }
 futures = "0.3"
 rmcp = { version = "2.2", default-features = true, features = ["transport-io"] }
-# The component library (MIT), pinned by commit: its crates share one GPUI
-# snapshot (`gpui-pre 0.3.10`, the same one declared above) with this app, so
-# an entity crosses the seam without a translation type. The three crates
-# named here are the ones the window reads directly; the rest arrive through
-# them as their own dependencies require.
-ely-core = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "0f9d1c7e3430573ab4ded61881aec956bf65dde6", features = [
-    "fonts",
-    "platform",
-] }
-ely-chat = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "0f9d1c7e3430573ab4ded61881aec956bf65dde6" }
-ely-agent = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "0f9d1c7e3430573ab4ded61881aec956bf65dde6" }
-# The settings surface's own pieces (U3-1): the section/row vocabulary the
-# design's pages are made of, and the appearance controls (mode, accent).
-ely-settings = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "0f9d1c7e3430573ab4ded61881aec956bf65dde6" }
 # The DTK shell (v0.1.1) — the dtk-dressed window frame, titlebar, palette
 # and icon system, plus the gpui-kit behavior layer they draw on. All of it
 # rides the same gpui-pre snapshot, so an entity crosses the seam as-is.
@@ -70,12 +56,8 @@ jiff = "0.2"
 
 [dev-dependencies]
 # Tests need GPUI's test support (headless windows, painted-frame inspection).
-# Resolver 2 keeps this off the production dependency graph. The component
-# library's own test entry rides on the same feature.
+# Resolver 2 keeps this off the production dependency graph.
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
-ely-core = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "0f9d1c7e3430573ab4ded61881aec956bf65dde6", features = [
-    "test-support",
-] }
 
 [target.'cfg(windows)'.dependencies]
 interprocess = "2"
@@ -98,29 +80,13 @@ assets = [
     ["res/herdr", "usr/share/zenix/", "755"],
     ["res/zenix.desktop", "usr/share/applications/", "644"],
     ["res/zenix.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
-    # License texts. zenix embeds no font of its own: the component library's
-    # faces (Inter, JetBrains Mono, IBM Plex Sans) are compiled into the binary
-    # by its assets, so their OFL texts travel beside its MIT notice.
+    # License texts. zenix embeds no font of its own and ships no asset files:
+    # the DTK shell's icons ride in its binary, and the system's fonts are read
+    # at startup.
     ["LICENSE", "usr/share/doc/zenix/copyright", "644"],
     ["THIRD-PARTY.md", "usr/share/doc/zenix/", "644"],
-    # The component library is statically linked and MIT: its notice travels
-    # with the binary the same way the fonts' OFL texts do.
-    ["licenses/ely/LICENSE", "usr/share/doc/zenix/ely/LICENSE", "644"],
-    [
-        "licenses/ely/Inter-OFL.txt",
-        "usr/share/doc/zenix/ely/Inter-OFL.txt",
-        "644",
-    ],
-    [
-        "licenses/ely/JetBrainsMono-OFL.txt",
-        "usr/share/doc/zenix/ely/JetBrainsMono-OFL.txt",
-        "644",
-    ],
-    [
-        "licenses/ely/IBMPlexSans-OFL.txt",
-        "usr/share/doc/zenix/ely/IBMPlexSans-OFL.txt",
-        "644",
-    ],
+    # The DTK shell and the behavior layer it draws on (MIT / Apache-2.0);
+    # their texts are listed in THIRD-PARTY.md with the rest of the graph.
     ["licenses/herdr/LICENSE", "usr/share/doc/zenix/herdr/LICENSE", "644"],
     [
         "vendor/herdr-client/LICENSE-APACHE",
