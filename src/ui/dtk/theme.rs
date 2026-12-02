@@ -706,10 +706,15 @@ impl Theme {
             .family
             .clone()
             .unwrap_or_else(|| ".SystemUIFont".into());
+        // DTK leaves `mono_family` unset on most systems (its own docs say the
+        // platform mono aliases do not carry across stacks). zenix's terminal
+        // cannot run on a proportional face, and it embeds no font of its own,
+        // so the first monospace family the platform actually has is named;
+        // the UI face is the last resort on a machine with no mono at all.
         let mono_family = font
             .mono_family
             .clone()
-            .unwrap_or_else(|| "JetBrains Mono".into());
+            .unwrap_or_else(|| system_mono(cx, &font_family));
         cx.set_global(Theme {
             mode,
             colors,
@@ -853,3 +858,24 @@ impl Theme {
 
 /// A full turn, for the rare element that spins.
 pub const TURN: f32 = TAU;
+
+/// The first installed monospace family, so the terminal's cell grid always
+/// lands on a fixed advance. The order is the shell's preference, not a
+/// requirement: a machine with any of these gets the first it has, and one
+/// with none keeps the UI face rather than naming a family that is not there.
+fn system_mono(cx: &App, ui_face: &SharedString) -> SharedString {
+    const CANDIDATES: &[&str] = &[
+        "JetBrains Mono",
+        "Noto Sans Mono CJK SC",
+        "Source Han Mono SC",
+        "Noto Sans Mono",
+        "Noto Mono",
+        "DejaVu Sans Mono",
+        "Liberation Mono",
+    ];
+    let installed = cx.text_system().all_font_names();
+    CANDIDATES
+        .iter()
+        .find(|candidate| installed.iter().any(|name| name == *candidate))
+        .map_or_else(|| ui_face.clone(), |family| SharedString::from(*family))
+}

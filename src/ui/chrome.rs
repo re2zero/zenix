@@ -168,7 +168,7 @@ impl View {
 /// what the focused terminal calls itself, and the window controls. The bar
 /// itself is dtk's `Titlebar` since the re-shell — its drag, its double-click
 /// zoom and its DTK-styled buttons — with zenix's identity living in its
-/// slots; the inner content still dresses from the transitional ely theme.
+/// slots; the inner content dresses from the DTK skin.
 pub(crate) fn title_bar(
     window: &mut Window,
     live: &LiveState,

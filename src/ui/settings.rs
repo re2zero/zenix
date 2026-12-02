@@ -2631,9 +2631,14 @@ fn about_cards(live: &LiveState, cx: &App) -> Vec<AnyElement> {
             Some(value("MIT".to_owned(), cx)),
         ),
         row(
-            "Inter · JetBrains Mono",
+            t("settings.about.behavior_layer"),
             None,
-            Some(value("SIL OFL-1.1".to_owned(), cx)),
+            Some(value("Apache-2.0".to_owned(), cx)),
+        ),
+        row(
+            t("settings.about.lucide_icons"),
+            None,
+            Some(value("ISC".to_owned(), cx)),
         ),
     ];
 

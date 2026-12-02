@@ -704,11 +704,8 @@ settings:
       en: "Font"
       zh-CN: "字体"
     font_description:
-      en: "The family ships with the app; it is the face the grid's metrics are measured in."
-      zh-CN: "字体族随应用分发；单元格的度量以它为准。"
-    font_value:
-      en: "JetBrains Mono"
-      zh-CN: "JetBrains Mono"
+      en: "The first installed monospace family; the grid's metrics are measured in it."
+      zh-CN: "机器上已安装的首个等宽字体族；单元格的度量以它为准。"
     font_size:
       en: "Font size"
       zh-CN: "字号"
@@ -804,8 +801,8 @@ settings:
       en: "UI stack"
       zh-CN: "UI 栈"
     ui_value:
-      en: "gpui-pre 0.3.10 · component library 0.2.0"
-      zh-CN: "gpui-pre 0.3.10 · 组件库 0.2.0"
+      en: "gpui-pre 0.3.14 · dtk-gpui 0.1.1 · gpui-kit 0.11.0"
+      zh-CN: "gpui-pre 0.3.14 · dtk-gpui 0.1.1 · gpui-kit 0.11.0"
     mismatch:
       en: "Version mismatch"
       zh-CN: "版本不一致"
@@ -816,8 +813,14 @@ settings:
       en: "This client must be updated to speak the daemon's protocol."
       zh-CN: "本客户端需要更新才能与 daemon 通信。"
     component_library:
-      en: "Component library"
-      zh-CN: "组件库"
+      en: "DTK shell"
+      zh-CN: "DTK 壳件"
+    behavior_layer:
+      en: "gpui-kit"
+      zh-CN: "gpui-kit"
+    lucide_icons:
+      en: "Lucide icons"
+      zh-CN: "Lucide 图标"
     licenses_card:
       en: "Licenses"
       zh-CN: "许可"

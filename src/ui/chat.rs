@@ -718,8 +718,13 @@ impl ChatView {
             last_user.images = Some(images);
         }
 
-        let (events, incoming) = crossbeam_channel::unbounded::<DispatchStreamEvent>();
-        let (approval_tx, approval_rx) = crossbeam_channel::unbounded::<ApprovalRequest>();
+        // Both halves of the turn's traffic are async channels: the drain
+        // awaits them on the foreground executor, which never polls a future
+        // that blocks a thread. (`gpui-pre 0.3.14` does not run a blocking
+        // `select!` inside `background_executor().spawn` at all, so the old
+        // crossbeam drain left every streamed turn parked forever.)
+        let (events, incoming) = futures::channel::mpsc::unbounded::<DispatchStreamEvent>();
+        let (approval_tx, approval_rx) = futures::channel::mpsc::unbounded::<ApprovalRequest>();
         tracing::info!(
             target: "zenix-chat",
             provider = %provider.name,
@@ -760,7 +765,7 @@ impl ChatView {
                     MAX_TOOL_ROUNDS,
                     Some(&gate),
                     move |event| {
-                        let _ = report.send(event);
+                        let _ = report.unbounded_send(event);
                     },
                 )
                 .await;
@@ -768,7 +773,7 @@ impl ChatView {
                 // The panel can only act on what arrives through the channel:
                 // a failure that stays a log line leaves a turn that looks
                 // alive, so the failure goes out as an event first.
-                let _ = events.send(DispatchStreamEvent::Error(error.to_string()));
+                let _ = events.unbounded_send(DispatchStreamEvent::Error(error.to_string()));
                 tracing::warn!(target: "zenix-chat", %error, "the turn did not finish");
             }
         }));
@@ -776,22 +781,27 @@ impl ChatView {
         // The drain: one message in, one repaint. Most are stream events; an
         // approval request parks itself on the panel and the turn waits. It
         // ends when the engine task drops its senders — which is also how
-        // Stop, an abort, ends it.
+        // Stop, an abort, ends it. Both channels are awaited as futures on the
+        // foreground executor; nothing here blocks a thread.
         self.drain = Some(cx.spawn(async move |panel, cx| {
+            use futures::StreamExt as _;
+            let mut incoming = incoming;
+            let mut approvals = approval_rx;
+            // The approval channel closes with the engine task, which sends its
+            // last events first; once it is gone the loop drains those events
+            // and stops on the event channel's own close.
+            let mut approvals_open = true;
             loop {
-                let incoming = incoming.clone();
-                let approvals = approval_rx.clone();
-                let next = cx
-                    .background_executor()
-                    .spawn(async move {
-                        crossbeam_channel::select! {
-                            recv(incoming) -> event => DrainMessage::Event(event),
-                            recv(approvals) -> request => DrainMessage::Approval(request.ok()),
-                        }
-                    })
-                    .await;
+                let next = if approvals_open {
+                    futures::select! {
+                        event = incoming.next() => DrainMessage::Event(event),
+                        request = approvals.next() => DrainMessage::Approval(request),
+                    }
+                } else {
+                    DrainMessage::Event(incoming.next().await)
+                };
                 match next {
-                    DrainMessage::Event(Ok(event)) => {
+                    DrainMessage::Event(Some(event)) => {
                         if panel
                             .update(cx, |panel, cx| panel.apply(event, cx))
                             .is_err()
@@ -801,15 +811,16 @@ impl ChatView {
                     }
                     // The turn's senders are gone: what was streamed is what
                     // the session keeps.
-                    DrainMessage::Event(Err(_)) => break,
-                    DrainMessage::Approval(request) => {
+                    DrainMessage::Event(None) => break,
+                    DrainMessage::Approval(Some(request)) => {
                         if panel
-                            .update(cx, |panel, cx| panel.approval_requested(request, cx))
+                            .update(cx, |panel, cx| panel.approval_requested(Some(request), cx))
                             .is_err()
                         {
                             break;
                         }
                     }
+                    DrainMessage::Approval(None) => approvals_open = false,
                 }
             }
             let _ = panel.update(cx, |panel, cx| panel.finish(cx));
@@ -1697,7 +1708,7 @@ struct ApprovalRequest {
 /// task. Every question the engine asks lands on the panel's channel; the
 /// answer comes back on the request's own.
 struct ApprovalGate {
-    requests: crossbeam_channel::Sender<ApprovalRequest>,
+    requests: futures::channel::mpsc::UnboundedSender<ApprovalRequest>,
     /// Tool names the user answered "always" for in this sitting.
     always_allow: Arc<Mutex<HashSet<String>>>,
     /// Whether this sitting runs tools without asking at all. The panel's
@@ -1728,7 +1739,7 @@ impl ToolApproval for ApprovalGate {
             respond,
         };
         // A panel that is gone grants nothing.
-        if self.requests.send(request).is_err() {
+        if self.requests.unbounded_send(request).is_err() {
             return false;
         }
         matches!(answer.recv(), Ok(true))
@@ -1737,7 +1748,9 @@ impl ToolApproval for ApprovalGate {
 
 /// One message the drain woke up for.
 enum DrainMessage {
-    Event(Result<DispatchStreamEvent, crossbeam_channel::RecvError>),
+    /// A stream event, or the closed event channel.
+    Event(Option<DispatchStreamEvent>),
+    /// An approval request, or the engine task's end.
     Approval(Option<ApprovalRequest>),
 }
 
@@ -5652,6 +5665,27 @@ fn close_reasoning(message: &mut ChatMessage, took_ms: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn a_streamed_answer_lands_in_the_text_view(cx: &mut gpui::TestAppContext) {
+        let state = cx.new(|cx| TextViewState::markdown("", cx));
+        state.update(cx, |state, cx| state.set_text("# Mock answer\n\n", cx));
+        cx.run_until_parked();
+        let first = state.read_with(cx, |state, _| state.rendered_text().as_str().to_string());
+        assert!(first.contains("Mock answer"));
+        state.update(cx, |state, cx| {
+            state.set_text(
+                "# Mock answer\n\nThis is **streamed markdown** from the dtk shell.",
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        let second = state.read_with(cx, |state, _| state.rendered_text().as_str().to_string());
+        assert!(
+            second.contains("streamed markdown"),
+            "append did not commit"
+        );
+    }
 
     fn a_user_message() -> ChatMessage {
         message("s1", "user", "hello".into(), 1)

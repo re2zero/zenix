@@ -2394,7 +2394,7 @@ impl Render for Root {
         // radius, a 1px border drawn over the content and the deepin-kwin
         // decoration suppression — the `top_level` mode also re-syncs the
         // radius when the system setting moves. Everything zenix draws, the
-        // transitional ely chrome included, lives inside its clip.
+        // DTK chrome included, lives inside its clip.
         dtk_gpui::widgets::WindowFrame::new("window-frame", frame).top_level()
     }
 }

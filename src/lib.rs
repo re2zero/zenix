@@ -115,9 +115,10 @@ pub fn run() {
     };
 
     gpui_platform::application()
-        // The component library's icons, served from the binary: gpui-kit's
-        // bundled Lucide set is the whole source.
-        .with_assets(gpui_kit::assets::Assets)
+        // The icons, served from the binary: the full Lucide bundle, because
+        // `Assets` is only the curated component subset and the shell names
+        // icons (terminal, puzzle, message-square, …) it lacks.
+        .with_assets(gpui_kit::assets::AllAssets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             // The stored config decides the chrome's mode and the locale
