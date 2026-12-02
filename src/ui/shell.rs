@@ -22,7 +22,6 @@
 
 use ely_core::forms::{InputEvent, TextInput};
 use ely_core::layout::AppShell;
-use ely_core::shell::ResizeBorder;
 use ely_core::theme::ActiveTheme as _;
 use std::collections::HashSet;
 
@@ -1104,6 +1103,14 @@ impl Root {
             self.palette.open = false;
             cx.notify();
         }
+    }
+
+    /// The strip's close button: the same geometry memory the WM's close path
+    /// runs through the guard, then the window goes. The two paths stay one
+    /// behavior — only the entry differs.
+    pub(crate) fn close_window(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+        super::windows::remember_window_geometry(window, &self.target);
+        window.remove_window();
     }
 
     /// Show the aside, or hide it. The panel's visibility is a config value
@@ -2194,7 +2201,7 @@ impl Render for Root {
         // sidebar and main area. The status bar lives at the main column's
         // foot (the design's layout), so it is composed there rather than in
         // the shell's own slot. The resize margin and hairline are
-        // `ResizeBorder`'s, and it is what knows whether this window is
+        // zenix's own bands along the rim, and they know whether this window is
         // client-decorated.
         // Text that inherits — markdown bodies, source feet, a plugin's
         // strings — otherwise falls back to the platform's own UI face, which
@@ -2207,34 +2214,35 @@ impl Render for Root {
             .size_full()
             .font_family(cx.theme().font_family.clone())
             .child(
-                ResizeBorder::new().child(
-                    AppShell::new()
-                        .title_bar(chrome::title_bar(
-                            window,
-                            &self.live,
-                            &self.keymap,
-                            self.target_label(),
-                            root,
-                            cx,
-                        ))
-                        .sidebar(
-                            div()
-                                .flex()
-                                .h_full()
-                                .child(chrome::rail(self.rail, &self.live, root))
-                                .when(roomy, |row| {
-                                    row.child(chrome::sidebar(
-                                        self.rail,
-                                        &data,
-                                        &self.connection,
-                                        root,
-                                        cx,
-                                    ))
-                                }),
-                        )
-                        .child(body),
-                ),
-            );
+                AppShell::new()
+                    .title_bar(chrome::title_bar(
+                        window,
+                        &self.live,
+                        &self.keymap,
+                        self.target_label(),
+                        root,
+                        cx,
+                    ))
+                    .sidebar(
+                        div()
+                            .flex()
+                            .h_full()
+                            .child(chrome::rail(self.rail, &self.live, root))
+                            .when(roomy, |row| {
+                                row.child(chrome::sidebar(
+                                    self.rail,
+                                    &data,
+                                    &self.connection,
+                                    root,
+                                    cx,
+                                ))
+                            }),
+                    )
+                    .child(body),
+            )
+            // The dtk frame owns the rim now (radius, border, suppression);
+            // the resize bands are zenix's because the WM's own border is not.
+            .child(chrome::resize_band(window, cx));
         // The short-lived messages float over the shell. The library's
         // viewport is the topmost raised layer by its own priority (1), so a
         // message is never hidden behind a dialog it was caused by (U3-5).

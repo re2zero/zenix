@@ -42,13 +42,13 @@
 use ely_core::{
     buttons::{ButtonVariant, IconButton},
     primitives::{Icon, IconName},
-    shell::{ActivityBar, ActivityItem, StatusBar, StatusBarItem, WindowControls, drag_region},
+    shell::{ActivityBar, ActivityItem, StatusBar, StatusBarItem},
     theme::{ActiveTheme, ControlSize, IconSize, Palette, Platform, Radius, TextSize},
     typography::{Ellipsis, KbdCombo},
 };
 use gpui::{
-    AnyElement, App, Decorations, Entity, FontWeight, Hsla, IntoElement, ParentElement, Role,
-    SharedString, Styled, Window, div, prelude::*, px,
+    AnyElement, App, Entity, FontWeight, Hsla, IntoElement, ParentElement, Role, SharedString,
+    Styled, Window, div, prelude::*, px,
 };
 use herdr_client::Method;
 use herdr_client::protocol::{AgentStatus, ClientShellTab, ClientShellWorkspace};
@@ -165,8 +165,10 @@ impl View {
 }
 
 /// The strip across the top: who this window is, which workspace is in front,
-/// what the focused terminal calls itself, and — when the window draws its own
-/// frame — the window controls.
+/// what the focused terminal calls itself, and the window controls. The bar
+/// itself is dtk's `Titlebar` since the re-shell — its drag, its double-click
+/// zoom and its DTK-styled buttons — with zenix's identity living in its
+/// slots; the inner content still dresses from the transitional ely theme.
 pub(crate) fn title_bar(
     window: &mut Window,
     live: &LiveState,
@@ -175,17 +177,17 @@ pub(crate) fn title_bar(
     root: &Entity<Root>,
     cx: &mut App,
 ) -> AnyElement {
-    // The drag region is claimed before the theme is borrowed: it takes `cx`
-    // mutably, the content below only reads it.
-    let bar = drag_region("shell-titlebar", window, cx);
-    let decorations = window.window_decorations();
+    use dtk_gpui::widgets::{Titlebar, default_window_buttons, window_is_screen_filled};
+
     let theme = cx.theme();
     let colors = &theme.colors;
+    // The platform decides whose buttons these are. The dtk frame suppresses
+    // the WM border whenever it wraps a Linux window — even when gpui reports
+    // server decorations (its compositor probe cannot see the suppression) —
+    // so the buttons are zenix's to draw there and on Windows; macOS keeps
+    // AppKit's traffic lights.
     let mac = theme.platform == Platform::Mac;
-    // See the module docs: the platform decides whose buttons these are, and
-    // on Linux the window's actual decorations decide whether ours belong.
-    let client = matches!(decorations, Decorations::Client { .. });
-    let controls = !mac && (cfg!(target_os = "windows") || client);
+    let controls = !mac;
 
     let brand = div()
         .flex()
@@ -231,9 +233,8 @@ pub(crate) fn title_bar(
     let pill = focused_workspace(live).map(|workspace| workspace_pill(workspace, live, root, cx));
     let search = search_trigger(keymap, live, root, cx);
 
-    let mut right = div().flex().flex_none().items_center().gap_2().occlude();
-    // The panel's switch sits beside the window's own controls: one press
-    // opens the conversation or closes it, and the config remembers which.
+    // The panel's switch lives in the bar's right slot; the window controls
+    // are the Titlebar's own — DTK-styled min/max/close, not zenix's.
     let aside_open = config::get(cx).layout.aside_visible;
     let toggle = root.clone();
     let mut aside_button = IconButton::new("titlebar-aside", IconName::MessageSquare)
@@ -245,50 +246,138 @@ pub(crate) fn title_bar(
     if aside_open {
         aside_button = aside_button.variant(ButtonVariant::Secondary);
     }
-    right = right.child(aside_button);
-    if controls {
-        right = right.child(WindowControls::new("window-controls"));
-    }
-
-    let bar = bar
-        .relative()
+    let right = div()
         .flex()
-        .flex_none()
+        .h_full()
         .items_center()
         .gap_2()
-        .h(theme.titlebar_height())
-        .bg(colors.bg)
-        .border_b_1()
-        .border_color(colors.border)
-        .pr_1();
-    // AppKit's traffic lights sit over the content when the native title bar
-    // is hidden; the strip starts after them.
-    let bar = if mac {
-        bar.pl(theme.traffic_light_inset())
-    } else {
-        bar.pl_3()
+        .child(aside_button);
+
+    // The close button lands in Root, so the geometry memory the WM's close
+    // path runs through the guard covers the button too. On macOS the strip
+    // carries no dtk buttons — AppKit's traffic lights sit over the content.
+    let close = root.clone();
+    Titlebar::new("shell-titlebar")
+        .left(
+            520.,
+            div()
+                .flex()
+                .h_full()
+                .items_center()
+                .gap_2()
+                .occlude()
+                .child(brand)
+                .children(target_badge)
+                .children(pill),
+        )
+        .center(
+            460.,
+            div()
+                .flex()
+                .h_full()
+                .min_w_0()
+                .justify_center()
+                .child(search),
+        )
+        .right(64., right)
+        .maximized(window_is_screen_filled(window, cx))
+        .buttons(if controls {
+            default_window_buttons(false)
+        } else {
+            Vec::new()
+        })
+        .on_min(|window, _| window.minimize_window())
+        .on_max(|window, _| window.zoom_window())
+        .on_double_click(|window, _| window.zoom_window())
+        .on_close(move |window, cx| {
+            close.update(cx, |root, _cx| root.close_window(window, _cx));
+        })
+        .into_any_element()
+}
+
+/// The dtk frame switched the WM's own resize border off (Motif
+/// `decorations=0`), so the window's edges are zenix's to own: eight invisible
+/// bands along the rim hand a press to the platform, whose `_NET_WM_MOVERESIZE`
+/// loop is the one resize every window manager honors. The bands stand on
+/// every Linux window — the dtk frame suppresses the WM border whenever it
+/// wraps one, whatever gpui thinks of the compositor — while other platforms
+/// keep their native frames until they are re-shelled.
+pub(crate) fn resize_band(_window: &mut Window, _cx: &App) -> AnyElement {
+    use gpui::{CursorStyle, Div, MouseButton, MouseDownEvent, ResizeEdge, Stateful};
+
+    if !cfg!(target_os = "linux") {
+        return div().into_any_element();
+    }
+    const RIM: f32 = 6.;
+    const CORNER: f32 = 14.;
+
+    let press = |edge: ResizeEdge| {
+        move |_: &MouseDownEvent, window: &mut Window, _cx: &mut App| {
+            window.start_window_resize(edge);
+        }
     };
-    bar.child(
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_2()
-            .occlude()
-            .child(brand)
-            .children(target_badge)
-            .children(pill),
-    )
-    .child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .justify_center()
-            .child(search),
-    )
-    .child(right)
-    .into_any_element()
+    let band = |id: &'static str,
+                edge: ResizeEdge,
+                cursor: CursorStyle,
+                style: fn(Stateful<Div>) -> Stateful<Div>|
+     -> Stateful<Div> {
+        style(div().id(id).absolute())
+            .cursor(cursor)
+            .on_mouse_down(MouseButton::Left, press(edge))
+    };
+
+    div()
+        .absolute()
+        .inset_0()
+        .child(band(
+            "resize-n",
+            ResizeEdge::Top,
+            CursorStyle::ResizeUpDown,
+            |d| d.top_0().left_0().right_0().h(px(RIM)),
+        ))
+        .child(band(
+            "resize-s",
+            ResizeEdge::Bottom,
+            CursorStyle::ResizeUpDown,
+            |d| d.bottom_0().left_0().right_0().h(px(RIM)),
+        ))
+        .child(band(
+            "resize-w",
+            ResizeEdge::Left,
+            CursorStyle::ResizeLeftRight,
+            |d| d.top_0().bottom_0().left_0().w(px(RIM)),
+        ))
+        .child(band(
+            "resize-e",
+            ResizeEdge::Right,
+            CursorStyle::ResizeLeftRight,
+            |d| d.top_0().bottom_0().right_0().w(px(RIM)),
+        ))
+        .child(band(
+            "resize-nw",
+            ResizeEdge::TopLeft,
+            CursorStyle::ResizeUpLeftDownRight,
+            |d| d.top_0().left_0().size(px(CORNER)),
+        ))
+        .child(band(
+            "resize-ne",
+            ResizeEdge::TopRight,
+            CursorStyle::ResizeUpRightDownLeft,
+            |d| d.top_0().right_0().size(px(CORNER)),
+        ))
+        .child(band(
+            "resize-sw",
+            ResizeEdge::BottomLeft,
+            CursorStyle::ResizeUpRightDownLeft,
+            |d| d.bottom_0().left_0().size(px(CORNER)),
+        ))
+        .child(band(
+            "resize-se",
+            ResizeEdge::BottomRight,
+            CursorStyle::ResizeUpLeftDownRight,
+            |d| d.bottom_0().right_0().size(px(CORNER)),
+        ))
+        .into_any_element()
 }
 
 /// The strip's middle: the search trigger that opens the palette. Its key cap
