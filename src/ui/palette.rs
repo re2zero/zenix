@@ -26,8 +26,8 @@
 //! the component's own shape and the design's mapping table names it, so U2-4
 //! does not fork it. If a footer matters later, it belongs upstream.
 
-use ely_core::navigation::{Command as Row, CommandPalette};
-use ely_core::primitives::IconName;
+use crate::ui::dtk::navigation::{Command as Row, CommandPalette};
+use crate::ui::dtk::primitives::IconName;
 use gpui::{AnyElement, Entity, IntoElement, SharedString};
 
 use super::commands::{self, Command};

@@ -8,12 +8,12 @@
 //! ## The window side (U2-3)
 //!
 //! The painter, the pane view, splits, drag, regions, selection, links, copy
-//! mode, find and the card helpers live on `gpui_pre` and the component
-//! library, and the view's chrome reads `ely_core::theme`. The view does not
-//! own a daemon connection — `crate::ui::shell::Root` owns the one, pushes
-//! each pulled [`crate::herdr::LiveState`] into it, and the view paints and
-//! answers input from that copy. The cell colors still come from the chrome's
-//! palette by [`crate::ui::theme`], as they did after U1-3.
+//! mode, find and the card helpers live on `gpui_pre` and the DTK skin, and
+//! the view's chrome reads `crate::ui::dtk::theme`. The view does not own a
+//! daemon connection — `crate::ui::shell::Root` owns the one, pushes each
+//! pulled [`crate::herdr::LiveState`] into it, and the view paints and answers
+//! input from that copy. The cell colors still come from the chrome's palette
+//! by [`crate::ui::theme`], as they did after U1-3.
 
 pub(crate) mod cards;
 pub(crate) mod copy_mode;

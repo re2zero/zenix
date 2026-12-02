@@ -73,32 +73,29 @@
 //! and the title strip's search trigger now say when they are waiting on the
 //! daemon instead of drawing a connected shell over nothing.
 //!
-//! The appearance is [`theme`]'s: the config's four layers become the
-//! library's mode and palettes before the first window opens.
+//! The appearance is [`theme`]'s: the config's four layers become the skin's
+//! mode and palette before the first window opens.
 //!
-//! ## Primitive vocabulary (U1-4)
+//! ## Primitive vocabulary (R1-4)
 //!
-//! The retired kit's helpers have one replacement each, imported from the
-//! pinned library by its own path. Nothing here re-exports them: the library is
-//! the authority on its API, and U2/U3 name the modules below directly.
+//! The re-shell replaced the retired component library with [`dtk`], zenix's
+//! own DTK skin. Every surface imports from its modules by path; the names are
+//! the ones the shell has drawn with since the rebuild, but the shapes and
+//! colors are DTK's.
 //!
-//! | Retired kit | Replacement at the pin |
+//! | Need | Import from the skin |
 //! |---|---|
-//! | `h_flex` / `v_flex` | `ely_core::layout::{h_stack, v_stack}`; a plain `div().flex()` for a layout neither covers |
-//! | `Theme` / `ActiveTheme` | `ely_core::theme::{ActiveTheme, Theme, Palette, Syntax, Mode}`, with `ControlSize` / `IconSize` / `TextSize` / `Radius` / `Elevation` / `Density` from the same module |
-//! | `Icon` / `IconName` | `ely_core::primitives::{Icon, IconName}` — Lucide's bundled set, or an app SVG through `Icon::from_path` |
-//! | `Button` / `ButtonVariants` | `ely_core::buttons::{Button, IconButton, ButtonVariant, SegmentedControl}` |
-//! | `Input` / `InputState` | `ely_core::forms::{TextInput, Input}`: an `Entity<TextInput>` is the state, `Input` its frame |
-//! | `Switch` | `ely_core::forms::Switch` |
-//! | `Select` / `SelectState` | `ely_core::forms::{Select, Choice}` |
+//! | Theme, palette, sizes | `crate::ui::dtk::theme::{ActiveTheme, Theme, Palette, Mode}`, with `ControlSize` / `IconSize` / `TextSize` / `Radius` / `Elevation` / `Density` from the same module |
+//! | Icons | `crate::ui::dtk::primitives::{Icon, IconName}` — gpui-kit's bundled Lucide set |
+//! | Buttons | `crate::ui::dtk::buttons::{Button, IconButton, ButtonVariant, SegmentedControl}` |
+//! | Fields | `crate::ui::dtk::forms::{TextInput, Input, Switch, Select, Choice, PathInput, Checkbox, Stepper}`: an `Entity<TextInput>` is the state, `Input` its frame |
+//! | Layout | `crate::ui::dtk::layout::{ScrollArea, SimpleGrid, AppShell}` |
+//! | Shell pieces | `crate::ui::dtk::shell::{ActivityBar, StatusBar, TabBar}` |
+//! | Overlays | `crate::ui::dtk::primitives::{Backdrop, FocusScope, take_focus, give_back}` |
+//! | Text | `crate::ui::dtk::typography::{Ellipsis, KbdCombo, keys}` |
 //!
-//! Where they land: U2-1 (chrome), U2-2 (sidebar rows) and U2-3 (the grid's
-//! find field) take the stacks, tokens, icons and `TextInput`; U2-4 (palette
-//! and search fields) takes `TextInput` again; U3-1 (settings) takes `Button`,
-//! `Switch` and `Select`; U3-2 (the conversation) takes `Button`, `IconButton`,
-//! `Select`, `InlineEdit` and `ConfirmationCard`. The kit's re-exported GPUI
-//! names (`App`, `Window`, `px`, `point`, …) are `gpui`'s own — import them
-//! from `gpui`, which is the `gpui-pre` package.
+//! GPUI's own names (`App`, `Window`, `px`, `point`, …) still come from
+//! `gpui`, which is the `gpui-pre` package.
 
 pub mod ime;
 pub mod theme;
@@ -108,6 +105,7 @@ mod chat;
 mod chrome;
 mod commands;
 mod confirm;
+pub mod dtk;
 mod empty;
 mod events_panel;
 mod inspector;

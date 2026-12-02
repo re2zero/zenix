@@ -115,21 +115,19 @@ pub fn run() {
     };
 
     gpui_platform::application()
-        // The component library's fonts and icons, served from the binary. It
-        // is the whole source: nothing of the retired kit ships any more.
-        .with_assets(ely_core::Assets)
+        // The component library's icons, served from the binary: gpui-kit's
+        // bundled Lucide set is the whole source.
+        .with_assets(gpui_kit::assets::Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
-            // The theme global and the library's key bindings. The assets are
-            // compiled in, so a failure here is a broken build and a window
-            // without a theme would only draw a panic.
-            ely_core::init(cx).expect("the component library could not start");
             // The stored config decides the chrome's mode and the locale
             // before anything is drawn, so the first frame is already right.
             config::init(cx);
             // The DTK side of the re-shell: the gpui-kit systems, the DTK
             // palette and the library locales, dressed from the same config.
             ui::theme::init_dtk(cx);
+            // The skin's own bindings (the focus scope's Tab handling).
+            ui::dtk::init(cx);
             // The prompt templates the orchestrator sends, seeded to the config
             // directory and cached; without this the embedded copy is used and
             // an edited `prompts/orchestrator.md` would never be read.

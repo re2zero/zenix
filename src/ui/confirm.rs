@@ -16,10 +16,10 @@
 
 use std::rc::Rc;
 
-use ely_core::buttons::{Button, ButtonVariant};
-use ely_core::forms::Switch;
-use ely_core::primitives::{Backdrop, FocusScope, give_back, take_focus};
-use ely_core::theme::{ActiveTheme, ControlSize, Elevation, Radius, TextSize};
+use crate::ui::dtk::buttons::{Button, ButtonVariant};
+use crate::ui::dtk::forms::Switch;
+use crate::ui::dtk::primitives::{Backdrop, FocusScope, give_back, take_focus};
+use crate::ui::dtk::theme::{ActiveTheme, ControlSize, Elevation, Radius, TextSize};
 use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement, Styled, Window, div, prelude::*, px,
 };

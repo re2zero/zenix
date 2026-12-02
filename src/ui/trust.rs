@@ -17,7 +17,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ely_core::{
+use crate::ui::dtk::{
     buttons::{Button, ButtonVariant, IconButton},
     forms::{Checkbox, PathInput, TextInput},
     layout::ScrollArea,

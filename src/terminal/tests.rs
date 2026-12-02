@@ -1,6 +1,6 @@
 use super::*;
 
-use ely_core::theme::Mode;
+use crate::ui::dtk::theme::Mode;
 use gpui::OperatingSystem;
 
 use crate::ui::theme::ThemeSettings;

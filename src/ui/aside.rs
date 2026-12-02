@@ -19,10 +19,10 @@
 //! default back. The width never takes more than [`MAX_SHARE`] of the window,
 //! so a narrow window keeps room for the grid beside it.
 
-use ely_core::buttons::{ButtonVariant, IconButton};
-use ely_core::primitives::{Icon, IconName};
-use ely_core::theme::{ActiveTheme, ControlSize, IconSize, TextSize};
-use ely_core::typography::Ellipsis;
+use crate::ui::dtk::buttons::{ButtonVariant, IconButton};
+use crate::ui::dtk::primitives::{Icon, IconName};
+use crate::ui::dtk::theme::{ActiveTheme, ControlSize, IconSize, TextSize};
+use crate::ui::dtk::typography::Ellipsis;
 use gpui::{
     AnyElement, App, CursorStyle, Entity, IntoElement, MouseButton, ParentElement, Render,
     SharedString, Styled, Window, div, prelude::*, px,
@@ -218,7 +218,7 @@ fn header(chat: &Entity<ChatView>, unread: usize, root: &Entity<Root>, cx: &App)
                 }),
         )
         .child(
-            IconButton::new("aside-history", IconName::History)
+            IconButton::new("aside-history", IconName::Clock)
                 .variant(ButtonVariant::Ghost)
                 .size(ControlSize::Sm)
                 .tooltip(t("ai.chat.history"))

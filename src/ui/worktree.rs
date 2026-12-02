@@ -13,7 +13,7 @@
 //! the list beside the form updates without a timer; this card keeps its
 //! answer until it is closed.
 
-use ely_core::{
+use crate::ui::dtk::{
     buttons::{Button, ButtonVariant, IconButton},
     forms::{Input, TextInput},
     primitives::{Backdrop, FocusScope, Icon, IconName, give_back, take_focus},

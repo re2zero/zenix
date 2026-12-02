@@ -41,7 +41,7 @@
 //! No state is written during a paint: every press either asks the daemon for a
 //! focus, hands [`Root`] a request, or folds a row the reader shut.
 
-use ely_core::{
+use crate::ui::dtk::{
     buttons::{Button, ButtonVariant, IconButton},
     layout::ScrollArea,
     primitives::{Disclosure, Icon, IconName},
@@ -1263,7 +1263,7 @@ fn source_badge(
 mod tests {
     use std::path::Path;
 
-    use ely_core::theme::Palette;
+    use crate::ui::dtk::theme::Palette;
 
     use super::*;
     use crate::plugins::model::{InstalledPlugin, PluginSource, SourceKind};
@@ -1390,8 +1390,8 @@ mod tests {
     /// status reads as different ink in the two modes but keeps its token.
     #[test]
     fn a_status_dot_reads_the_palette() {
-        let dark = Palette::dark(false);
-        let light = Palette::light(false);
+        let dark = Palette::dark();
+        let light = Palette::light();
         assert_ne!(dark.info, light.info);
         assert_ne!(dark.warning, light.warning);
     }

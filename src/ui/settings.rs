@@ -57,16 +57,16 @@
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-use ely_core::{
+use crate::ui::dtk::settings::{
+    AccentColorPicker, Appearance as PickedAppearance, SettingsRow, SettingsSection, ThemeSelector,
+};
+use crate::ui::dtk::{
     buttons::{Button, ButtonVariant, IconButton, SegmentedControl},
     forms::{Choice, Input, Select, Stepper, Switch, TextInput},
     layout::ScrollArea,
     primitives::{Backdrop, FocusRing, FocusScope, Icon, IconName, give_back, take_focus},
     theme::{ActiveTheme, ControlSize, Elevation, IconSize, Mode, Radius, TextSize},
     typography::{Ellipsis, KbdCombo},
-};
-use ely_settings::{
-    AccentColorPicker, Appearance as PickedAppearance, SettingsRow, SettingsSection, ThemeSelector,
 };
 use gpui::{
     AnyElement, App, ElementId, Entity, Hsla, IntoElement, ParentElement, Role, SharedString,
@@ -936,7 +936,7 @@ fn nav_item(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let focus = ely_core::primitives::tab_stop(
+    let focus = crate::ui::dtk::primitives::tab_stop(
         format!("settings-nav-focus-{}", page.id()).into(),
         true,
         window,
@@ -1333,7 +1333,7 @@ fn syntax_chips(selected: CodeTheme, window: &mut Window, cx: &mut App) -> AnyEl
         let label = t(code.label_key());
         let border = if on { accent } else { border };
         let background = if on { surface } else { bg };
-        let focus = ely_core::primitives::tab_stop(
+        let focus = crate::ui::dtk::primitives::tab_stop(
             format!("settings-syntax-focus-{}", code_id(code)).into(),
             true,
             window,
@@ -1770,7 +1770,7 @@ fn provider_row(
             ))
             .child(icon_action(
                 format!("settings-ai-delete-provider-{index}"),
-                IconName::Trash2,
+                IconName::Trash,
                 t("settings.ai.delete"),
                 root,
                 move |root, _window, cx| root.arm_ai_provider_delete(&deleting, cx),
@@ -2090,7 +2090,7 @@ fn model_row(
             ))
             .child(icon_action(
                 format!("settings-ai-delete-model-{index}"),
-                IconName::Trash2,
+                IconName::Trash,
                 t("settings.ai.delete"),
                 root,
                 move |root, _window, cx| root.arm_ai_model_delete(&deleting, cx),
@@ -2709,7 +2709,7 @@ fn about_cards(live: &LiveState, cx: &App) -> Vec<AnyElement> {
 mod tests {
     use std::prelude::v1::test;
 
-    use ely_core::theme::Mode;
+    use crate::ui::dtk::theme::Mode;
     use gpui::hsla;
 
     use super::*;

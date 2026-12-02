@@ -14,7 +14,7 @@
 //! a degraded command lane. Transitions and tail comparison stay with the
 //! per-window fleet, whose stream this sheet does not own.
 
-use ely_core::{
+use crate::ui::dtk::{
     buttons::{Button, ButtonVariant, IconButton},
     layout::ScrollArea,
     primitives::{Backdrop, FocusScope, Icon, IconName, give_back, take_focus},

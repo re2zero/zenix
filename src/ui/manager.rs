@@ -17,7 +17,7 @@
 //! readable. Escape, its own close button and a press outside it all close it,
 //! and the keyboard comes back to the grid.
 
-use ely_core::{
+use crate::ui::dtk::{
     buttons::{Button, ButtonVariant, IconButton},
     layout::ScrollArea,
     primitives::{Icon, IconName},
@@ -821,7 +821,7 @@ fn footer(plugin: &InstalledPlugin, root: &Entity<Root>, cx: &App) -> AnyElement
                 }),
         )
         .child(
-            ely_core::forms::Switch::new("plugin-manager-enabled", enabled).on_change(
+            crate::ui::dtk::forms::Switch::new("plugin-manager-enabled", enabled).on_change(
                 move |on, _, cx| {
                     let plugin_id = toggle_id.clone();
                     toggle.update(cx, |root, cx| {

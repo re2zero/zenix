@@ -17,8 +17,8 @@
 //! body is the daemon's own reason, passed through verbatim the way every
 //! daemon sentence is.
 
-use ely_core::feedback::{Toast, ToastViewport, Toaster};
-use ely_core::primitives::Severity;
+use crate::ui::dtk::feedback::{Toast, ToastViewport, Toaster};
+use crate::ui::dtk::primitives::Severity;
 use gpui::{AnyElement, App, Entity, IntoElement, ParentElement, div};
 
 use crate::i18n::t;

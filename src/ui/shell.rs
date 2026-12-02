@@ -20,9 +20,9 @@
 //! launch opens the shape this one closed with — from the client-decorated
 //! strip's close button and from a window manager's close alike.
 
-use ely_core::forms::{InputEvent, TextInput};
-use ely_core::layout::AppShell;
-use ely_core::theme::ActiveTheme as _;
+use crate::ui::dtk::forms::{InputEvent, TextInput};
+use crate::ui::dtk::layout::AppShell;
+use crate::ui::dtk::theme::ActiveTheme as _;
 use std::collections::HashSet;
 
 use gpui::{
@@ -180,7 +180,7 @@ pub struct Root {
     _layout_input: Option<Subscription>,
     /// The window's short-lived messages (U3-5). The viewport is the library's;
     /// this is the one stack the shell pushes to.
-    toasts: Entity<ely_core::feedback::Toaster>,
+    toasts: Entity<crate::ui::dtk::feedback::Toaster>,
     /// The daemon target this window's launch named, and the JSON lane beside
     /// its endpoint connection — `None` on a remote window, whose lane surfaces
     /// (events, fleet, plugins, worktrees, layout, the chat's daemon tools)
@@ -434,12 +434,12 @@ impl Root {
 
         // The command directory's chords are resolved once, for the host this
         // window runs on; the prefix interceptor claims them ahead of focus.
-        let keymap = keymap::Keymap::new(ely_core::typography::keys::os(cx.theme().platform));
+        let keymap = keymap::Keymap::new(crate::ui::dtk::typography::keys::os(cx.theme().platform));
         let keys = Self::intercept_prefix(cx);
         let manager_focus = cx.focus_handle();
         let inspector_focus = cx.focus_handle();
         // The one stack of short-lived messages this window shows (U3-5).
-        let toasts = cx.new(|_| ely_core::feedback::Toaster::default());
+        let toasts = cx.new(|_| crate::ui::dtk::feedback::Toaster::default());
 
         Self {
             connection,

@@ -39,7 +39,7 @@
 //! macOS (the strip leaves their room), and Windows' caption buttons are ours
 //! because the native title bar is hidden.
 
-use ely_core::{
+use crate::ui::dtk::{
     buttons::{ButtonVariant, IconButton},
     primitives::{Icon, IconName},
     shell::{ActivityBar, ActivityItem, StatusBar, StatusBarItem},
@@ -704,10 +704,10 @@ fn tab_strip(live: &LiveState, connection: &Connection, cx: &App) -> AnyElement 
     let snapshot = live.snapshot.as_deref();
     let tabs: Vec<&ClientShellTab> = focused_tabs(live);
 
-    let mut bar = ely_core::shell::TabBar::new("shell-tabs");
+    let mut bar = crate::ui::dtk::shell::TabBar::new("shell-tabs");
     for tab in &tabs {
         bar = bar.tab(
-            ely_core::shell::WindowTab::new(tab.tab_id.clone(), tab.label.clone())
+            crate::ui::dtk::shell::WindowTab::new(tab.tab_id.clone(), tab.label.clone())
                 .icon(IconName::Terminal),
         );
     }
@@ -1027,7 +1027,7 @@ fn insert_gap(from: usize, onto: usize) -> Option<usize> {
 mod tests {
     use std::prelude::v1::test;
 
-    use ely_core::theme::Palette;
+    use crate::ui::dtk::theme::Palette;
 
     use super::*;
     use crate::i18n::t;
@@ -1057,7 +1057,7 @@ mod tests {
 
     #[test]
     fn the_connection_dot_reads_each_state() {
-        let colors = Palette::dark(false);
+        let colors = Palette::dark();
         assert_eq!(
             connection_color(ConnectionStatus::Connected, &colors),
             colors.success

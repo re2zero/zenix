@@ -13,8 +13,6 @@ use std::path::PathBuf;
 
 use gpui::*;
 
-use ely_core::theme::ActiveTheme;
-
 use herdr_client::ConnectTarget;
 
 use crate::config;
@@ -113,7 +111,9 @@ pub(crate) fn window_options(cx: &App, target: &ConnectTarget) -> WindowOptions 
     let titlebar = TitlebarOptions {
         title: Some(window_title(target).into()),
         appears_transparent: true,
-        traffic_light_position: Some(cx.theme().traffic_light_origin()),
+        // DTK's titlebar draws the window controls itself, so the platform's
+        // traffic lights are never placed (the dtk gallery does the same).
+        traffic_light_position: None,
     };
     WindowOptions {
         window_bounds: Some(window_bounds),

@@ -1,25 +1,24 @@
-//! The chrome's look: the appearance page's four layers, as the component
-//! library draws them.
+//! The chrome's look: the appearance page's four layers, as the DTK skin
+//! draws them.
 //!
 //! The design separates the layers, and so does this module: the mode (light,
 //! dark, or the system's), the accent, the code theme, and whether the
 //! terminal follows a light chrome. The chrome itself reads none of these
-//! names — everything it draws is the library's [`Palette`], which [`sync`]
+//! names — everything it draws is the skin's [`Palette`], which [`sync`]
 //! installs once per mode, so a swap is one global write.
 //!
-//! The names downstairs are engineering names: the code themes are `Ely`,
-//! `Quiet` and `Paper`. What a reader sees comes from `locales/zenix.yml`
-//! (`theme.*`) — 标准 / 静谧 / 纸面. Nothing here renders a string; the label
-//! keys are what the appearance page resolves.
+//! The names downstairs are engineering names: the code themes are `Ely`
+//! (the standard set), `Quiet` and `Paper`. What a reader sees comes from
+//! `locales/zenix.yml` (`theme.*`) — 标准 / 静谧 / 纸面. Nothing here renders a
+//! string; the label keys are what the appearance page resolves.
 //!
 //! The config spells the same four layers (`appearance.mode`, `.accent`,
 //! `.syntax`, `.terminal_follows_mode`), so [`ThemeSettings::from_config`] is a
 //! direct read; an old file's `theme_mode` / `theme` keys are migrated by the
 //! config's own schema walk, which announces them as deprecated.
 
-use ely_core::i18n::I18n;
-use ely_core::theme::{
-    Mix, Mode, Palette, Syntax, SyntaxTheme, Theme as ChromeTheme, contrast, syntax_themes,
+use crate::ui::dtk::theme::{
+    Density, Mix, Mode, Palette, Syntax, SyntaxTheme, Theme as ChromeTheme, contrast, syntax_themes,
 };
 use gpui::{App, Global, Hsla, rgb};
 
@@ -346,13 +345,12 @@ fn terminal_tone_colors(tone: Mode) -> (u32, u32, u32) {
     }
 }
 
-/// The library's palette for one tone, before any of the four layers are laid
-/// on it. The transitional ely dressing reads it (`ThemeSettings::palette`);
-/// the terminal and the accent chart no longer do.
+/// The skin's palette for one tone, before any of the four layers are laid
+/// on it. The terminal and the accent chart do not read it.
 pub(crate) fn tone_palette(mode: Mode) -> Palette {
     match mode {
-        Mode::Light => Palette::light(false),
-        Mode::Dark => Palette::dark(false),
+        Mode::Light => Palette::light(),
+        Mode::Dark => Palette::dark(),
     }
 }
 
@@ -445,11 +443,10 @@ impl Global for DtkInstalled {}
 
 /// Install the DTK side of the re-shell: gpui-kit's component systems, the
 /// DTK palette resolved from the stored appearance (mode, density and the
-/// accent injection), the system's font config, the locale the library's own
+/// accent injection), the system's font config, the locale the skin's own
 /// strings speak, and the icon state. Runs once at startup, after the config
 /// is loaded, so the first frame is already in the right mode; [`sync`]
-/// below keeps both dressings — the transitional ely chrome and this one —
-/// following the config.
+/// below keeps the skin's theme following the config.
 pub fn init_dtk(cx: &mut App) {
     use dtk_gpui::icons::DtkIconState;
     use dtk_gpui::theme::{DtkTheme, FontConfig};
@@ -475,7 +472,7 @@ pub fn init_dtk(cx: &mut App) {
 
 /// The dtk half of a config-appearance reinstall: the palette's light/dark,
 /// the accent injection and the size mode follow the same four layers the
-/// ely dressing does. A call whose three layers already match does nothing,
+/// skin's theme does. A call whose three layers already match does nothing,
 /// so an unrelated write rebuilds nothing; a dtk global that has not been
 /// installed yet (a test app, or a startup that has not reached
 /// [`init_dtk`]) is skipped rather than created.
@@ -504,85 +501,43 @@ fn sync_dtk(cx: &mut App) {
     cx.set_global(DtkInstalled(Some(key)));
 }
 
-/// Dress the component library in the config's appearance.
+/// Dress the DTK skin in the config's appearance.
 ///
 /// Called from the config's apply path, which runs once at startup before the
 /// window opens and again on every write — so the first frame is already in
-/// the right mode, and a later change follows a settings edit. The first
-/// install lands at once (`set_mode_now`): a fade has no window to play in
-/// yet and would leave the first frame half-dressed. A later change fades, as
-/// a click should. A call whose four layers and resolved mode already match
-/// does nothing, so an unrelated write starts no fade and repaints nothing;
-/// a `mode: system` chrome re-installs when the system's appearance moves.
+/// the right mode, and a later change follows a settings edit. A call whose
+/// four layers and resolved mode already match does nothing, so an unrelated
+/// write repaints nothing; a `mode: system` chrome re-installs when the
+/// system's appearance moves.
 pub fn sync(cx: &mut App) {
-    // A test app, or a startup that failed before the library's init, has no
-    // theme to dress; the frame then shows the library's own defaults.
-    if cx.try_global::<ChromeTheme>().is_none() {
-        return;
-    }
     let settings = ThemeSettings::from_config(&config::get(cx).appearance);
     let mode = settings.mode.resolve(cx.window_appearance().into());
     // The dtk half follows the same layers; its own guard keeps an unrelated
     // write from rebuilding the dtk palette or re-applying its theme JSON.
     sync_dtk(cx);
-    // The library's own components read its catalogs — the palette's
-    // placeholder, its empty line and its recency heading among them — so its
-    // locale follows the config's before any of them is drawn. This is not
-    // part of the installed-layers check below: a locale is not a layer, and
-    // an English palette in a Chinese chrome is the bug it prevents.
-    install_locale(cx);
     let installed = cx
         .try_global::<Installed>()
         .and_then(|installed| installed.0.clone());
     if installed.as_ref() == Some(&(settings.clone(), mode)) {
         return;
     }
-
-    // Both palettes go in ahead of the mode, so a switch either way needs no
-    // rebuild of the other half.
-    ChromeTheme::set_palette(Mode::Light, Some(settings.palette(Mode::Light)), cx);
-    ChromeTheme::set_palette(Mode::Dark, Some(settings.palette(Mode::Dark)), cx);
-    if installed.is_none() {
-        ChromeTheme::set_mode_now(mode, cx);
-    } else {
-        ChromeTheme::set_mode(mode, cx);
-    }
-    // No faces are installed: the chrome and the grid set text in whatever
-    // the component library's theme ships (Inter and JetBrains Mono), so this
-    // client never imposes a font of its own.
+    let density = match config::get(cx).appearance.density.as_str() {
+        "compact" => Density::Compact,
+        "comfortable" => Density::Comfortable,
+        _ => Density::Standard,
+    };
+    // The skin reads the mode and the palette through one global; no faces
+    // are installed of its own — `Theme::install` takes the DTK font config
+    // (the system's own UI face) and the terminal keeps its mono.
+    ChromeTheme::install(cx, mode, settings.palette(mode), density);
     cx.set_global(Installed(Some((settings, mode))));
-}
-
-/// The library's locale for the config's own. The config ships `en` and
-/// `zh-CN`; the library names the first `en-US` and panics on a tag it does
-/// not carry, so the mapping is total and falls back to English.
-fn library_locale(locale: &str) -> &'static str {
-    match locale {
-        "zh-CN" => "zh-CN",
-        _ => "en-US",
-    }
-}
-
-/// Install the library's message catalog in the config's locale. The global
-/// is rewritten only when the tag moved: every config write runs through
-/// [`sync`], and repainting every window for an unrelated edit would cancel
-/// the palette's fade (and any other open animation).
-fn install_locale(cx: &mut App) {
-    let locale = library_locale(&config::get(cx).appearance.locale);
-    if cx
-        .try_global::<I18n>()
-        .is_some_and(|i18n| i18n.locale().tag == locale)
-    {
-        return;
-    }
-    cx.set_global(I18n::new(locale));
 }
 
 #[cfg(test)]
 mod tests {
     use std::prelude::v1::test;
 
-    use ely_core::theme::{ActiveTheme, Mode, Palette, syntax_themes};
+    use crate::ui::dtk::theme::ActiveTheme;
     use gpui::{TestAppContext, hsla, rgb};
 
     use super::*;
@@ -603,24 +558,6 @@ mod tests {
         assert_eq!(settings.accent, Accent::Default);
         assert_eq!(settings.code_theme, CodeTheme::Standard);
         assert!(settings.terminal_follows_mode);
-    }
-
-    /// The config's two locales are both carried by the library; a value the
-    /// schema would reject still lands on a tag the library knows rather than
-    /// panicking in `I18n::new`.
-    #[test]
-    fn the_library_locale_covers_the_configs() {
-        assert_eq!(library_locale("en"), "en-US");
-        assert_eq!(library_locale("zh-CN"), "zh-CN");
-        assert_eq!(library_locale("fr"), "en-US");
-        for locale in ["en", "zh-CN", ""] {
-            assert!(
-                ely_core::i18n::LOCALES
-                    .iter()
-                    .any(|known| known.tag == library_locale(locale)),
-                "{locale}"
-            );
-        }
     }
 
     #[test]
@@ -668,8 +605,8 @@ mod tests {
         };
         for mode in [Mode::Light, Mode::Dark] {
             let base = match mode {
-                Mode::Light => Palette::light(false),
-                Mode::Dark => Palette::dark(false),
+                Mode::Light => Palette::light(),
+                Mode::Dark => Palette::dark(),
             };
             let palette = settings.palette(mode);
             assert_eq!(palette.accent, Accent::Blue.color(mode));
@@ -689,11 +626,11 @@ mod tests {
     }
 
     #[test]
-    fn the_default_accent_keeps_the_librarys_pair() {
+    fn the_default_accent_keeps_the_palettes_pair() {
         for mode in [Mode::Light, Mode::Dark] {
             let base = match mode {
-                Mode::Light => Palette::light(false),
-                Mode::Dark => Palette::dark(false),
+                Mode::Light => Palette::light(),
+                Mode::Dark => Palette::dark(),
             };
             let palette = ThemeSettings::default().palette(mode);
             assert_eq!(palette.accent, base.accent);
@@ -955,7 +892,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_sync_dresses_the_library_in_the_configs_mode(cx: &mut TestAppContext) {
+    fn a_sync_dresses_the_skin_in_the_configs_mode(cx: &mut TestAppContext) {
         let absent = std::env::temp_dir().join("zenix-theme-test-absent.json");
         cx.update(|cx| {
             ChromeTheme::init(cx);
@@ -963,22 +900,14 @@ mod tests {
             sync(cx);
         });
 
-        let (mode, palette, ui_face, mono_face) = cx.read(|cx| {
+        let (mode, palette, density) = cx.read(|cx| {
             let theme = cx.theme();
-            (
-                theme.mode(),
-                theme.colors.clone(),
-                theme.font_family.clone(),
-                theme.mono_family.clone(),
-            )
+            (theme.mode(), theme.colors.clone(), theme.density)
         });
         let settings = ThemeSettings::from_config(&config::Appearance::default());
         assert_eq!(mode, settings.mode.resolve(mode));
         assert_eq!(palette, settings.palette(mode));
-        // The component library's own faces, untouched: zenix installs no
-        // font, so a sync must leave the theme's families where it found them.
-        assert_eq!(ui_face.as_ref(), "Inter");
-        assert_eq!(mono_face.as_ref(), "JetBrains Mono");
+        assert_eq!(density, Density::Comfortable);
     }
 
     /// The dtk half follows the same config: the design's default installs a

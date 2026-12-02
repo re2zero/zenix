@@ -17,7 +17,7 @@
 //! side column says in words rather than in a tooltip. Both calls run off the
 //! UI thread, and the file is re-read when export lands.
 
-use ely_core::{
+use crate::ui::dtk::{
     buttons::{Button, ButtonVariant, IconButton},
     forms::{PathInput, TextInput},
     layout::ScrollArea,

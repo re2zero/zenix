@@ -26,12 +26,12 @@
 //! a terminal: a failed start shows the daemon's own last lines from
 //! `herdr-server.log` and offers the command to run by hand.
 
-use ely_core::buttons::{Button, ButtonVariant};
-use ely_core::feedback::EmptyState;
-use ely_core::forms::TextInput;
-use ely_core::layout::ScrollArea;
-use ely_core::primitives::{Icon, IconName};
-use ely_core::theme::{ActiveTheme, ControlSize, IconSize, Radius, TextSize};
+use crate::ui::dtk::buttons::{Button, ButtonVariant};
+use crate::ui::dtk::feedback::EmptyState;
+use crate::ui::dtk::forms::TextInput;
+use crate::ui::dtk::layout::ScrollArea;
+use crate::ui::dtk::primitives::{Icon, IconName};
+use crate::ui::dtk::theme::{ActiveTheme, ControlSize, IconSize, Radius, TextSize};
 use gpui::{
     AnyElement, App, ClipboardItem, Entity, IntoElement, ParentElement, SharedString, Styled, div,
     prelude::*, px,

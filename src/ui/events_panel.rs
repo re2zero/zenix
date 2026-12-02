@@ -16,7 +16,7 @@
 //! their class dots, and a row's press still opens the inspector drawer,
 //! where the JSON, the raw line and the 21-name contract live.
 
-use ely_core::{
+use crate::ui::dtk::{
     buttons::IconButton,
     layout::ScrollArea,
     primitives::{Icon, IconName},

@@ -17,7 +17,7 @@
 //! constant. Escape, the close button and a press outside the drawer put it
 //! away.
 
-use ely_core::{
+use crate::ui::dtk::{
     buttons::{Button, ButtonVariant, IconButton},
     layout::{ScrollArea, SimpleGrid},
     primitives::{Backdrop, FocusScope, Icon, IconName, give_back, take_focus},

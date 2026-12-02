@@ -14,7 +14,7 @@
 //! on the one they are looking at, and a refresh that dropped the picked file
 //! sends the sheet back to the pick hint.
 
-use ely_core::{
+use crate::ui::dtk::{
     buttons::{Button, ButtonVariant, IconButton},
     layout::{ScrollArea, bring_into_view},
     primitives::{Backdrop, FocusScope, Icon, IconName, give_back, take_focus},
@@ -661,7 +661,7 @@ fn file_list(
     list.into_any_element()
 }
 
-fn letter_color(letter: char, colors: &ely_core::theme::Palette) -> gpui::Hsla {
+fn letter_color(letter: char, colors: &crate::ui::dtk::theme::Palette) -> gpui::Hsla {
     match letter {
         'A' => colors.success,
         'D' => colors.danger,
