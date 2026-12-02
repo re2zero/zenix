@@ -99,18 +99,21 @@ impl Accent {
         Accent::Green,
     ];
 
-    /// The color it paints, in `palette`'s mode. The named hues are the
-    /// palette's own chart, so they stay legible in both modes and readable
-    /// for color-blind eyes.
-    pub fn color(self, palette: &Palette) -> Hsla {
+    /// The color it paints in `mode`. The named hues are the design's own
+    /// chart, so they stay legible in both modes and readable for
+    /// color-blind eyes; `Default` is the tone's own near-mono ink.
+    pub fn color(self, mode: Mode) -> Hsla {
         match self {
-            Accent::Default => palette.accent,
-            Accent::Blue => palette.chart[0],
-            Accent::Teal => palette.chart[1],
-            Accent::Amber => palette.chart[2],
-            Accent::Rose => palette.chart[3],
-            Accent::Violet => palette.chart[4],
-            Accent::Green => palette.chart[5],
+            Accent::Default => match mode {
+                Mode::Light => rgb(0x181613).into(),
+                Mode::Dark => rgb(0xf3f1f0).into(),
+            },
+            Accent::Blue => rgb(ACCENT_CHART[0]).into(),
+            Accent::Teal => rgb(ACCENT_CHART[1]).into(),
+            Accent::Amber => rgb(ACCENT_CHART[2]).into(),
+            Accent::Rose => rgb(ACCENT_CHART[3]).into(),
+            Accent::Violet => rgb(ACCENT_CHART[4]).into(),
+            Accent::Green => rgb(ACCENT_CHART[5]).into(),
             Accent::Custom(color) => color,
         }
     }
@@ -243,7 +246,7 @@ impl ThemeSettings {
     /// the chosen one, its code colors set from the code theme.
     pub fn palette(&self, mode: Mode) -> Palette {
         let mut palette = tone_palette(mode);
-        let accent = self.accent.color(&palette);
+        let accent = self.accent.color(mode);
         if accent != palette.accent {
             palette.accent = accent;
             // Hover steps toward the body ink, which darkens it in a light
@@ -268,7 +271,7 @@ impl ThemeSettings {
     /// keeps the dark set even in a light chrome. The accent does not reach
     /// the ANSI colors, by design.
     pub fn terminal_colors(&self, mode: Mode) -> [Hsla; 16] {
-        tone_palette(self.terminal_tone(mode)).ansi
+        terminal_ansi(self.terminal_tone(mode)).map(|hex| rgb(hex).into())
     }
 
     /// The mode the grid draws in: the chrome's, unless the owner anchored the
@@ -289,16 +292,8 @@ impl ThemeSettings {
     /// ground, same entries, same ink.
     pub(crate) fn terminal_theme(&self, mode: Mode) -> terminal::Theme {
         let tone = self.terminal_tone(mode);
-        let palette = tone_palette(tone);
-        terminal::Theme::from_ansi(
-            palette.ansi.map(packed),
-            packed(match tone {
-                Mode::Light => palette.bg,
-                Mode::Dark => palette.sunken,
-            }),
-            packed(palette.fg),
-            packed(palette.fg_subtle),
-        )
+        let (ground, ink, subtle) = terminal_tone_colors(tone);
+        terminal::Theme::from_ansi(terminal_ansi(tone), ground, ink, subtle)
     }
 }
 
@@ -314,10 +309,46 @@ impl Default for terminal::Theme {
     }
 }
 
+/// The terminal's dark ANSI-16, the design's own hand-authored chart (U1-3):
+/// owned here since the re-shell — these are zenix design values, not a
+/// library's.
+const TERMINAL_ANSI: [u32; 16] = [
+    0x3f3f3f, 0xe1897f, 0x6fb880, 0xc99d4e, 0x74a7e8, 0xc38ecf, 0x35b9c0, 0xafadab, //
+    0x5c5a58, 0xfda297, 0x89d298, 0xe3b667, 0x8dc1ff, 0xdda7ea, 0x56d3da, 0xf3f1f0,
+];
+
+/// The same sixteen entries for the light tone: darker inks on the light
+/// ground, where the dark chart's pastels would wash out.
+const TERMINAL_ANSI_LIGHT: [u32; 16] = [
+    0x181613, 0xa34942, 0x287c42, 0x8c5f00, 0x346aac, 0x875093, 0x007c84, 0xacaaa8, //
+    0x605d5a, 0xbd6158, 0x439458, 0xa57710, 0x4c82c6, 0xa067ac, 0x00959c, 0xcccac8,
+];
+
+/// The tone's chart.
+fn terminal_ansi(tone: Mode) -> [u32; 16] {
+    match tone {
+        Mode::Light => TERMINAL_ANSI_LIGHT,
+        Mode::Dark => TERMINAL_ANSI,
+    }
+}
+
+/// The named accent hues (the appearance page's swatches): the design's
+/// chart, tone-neutral.
+const ACCENT_CHART: [u32; 6] = [0x79a7e2, 0x4eb9ad, 0xcd995c, 0xdc8a90, 0xa998dd, 0x7cb57d];
+
+/// The grid's ground, ink and muted ink for one tone: the page's own ground
+/// in a light chrome, one step below it (`sunken`) in a dark one. The dark
+/// anchor keeps these when `terminal_follows_mode` is off.
+fn terminal_tone_colors(tone: Mode) -> (u32, u32, u32) {
+    match tone {
+        Mode::Light => (0xfcfaf7, 0x181613, 0x696764),
+        Mode::Dark => (0x202020, 0xf3f1f0, 0xacaaa8),
+    }
+}
+
 /// The library's palette for one tone, before any of the four layers are laid
-/// on it. The appearance page reads it for the accent swatches (U3-1): the
-/// named hues are the palette's own chart, and a swatch must show the color
-/// the page is about to pick even when the current accent is a custom one.
+/// on it. The transitional ely dressing reads it (`ThemeSettings::palette`);
+/// the terminal and the accent chart no longer do.
 pub(crate) fn tone_palette(mode: Mode) -> Palette {
     match mode {
         Mode::Light => Palette::light(false),
@@ -361,37 +392,116 @@ struct Installed(Option<(ThemeSettings, Mode)>);
 
 impl Global for Installed {}
 
+/// The dtk-facing state the config's appearance resolves to: the light/dark
+/// type, the size mode (the density choice drives DTK's compact metrics) and
+/// the accent override — `None` is the platform's own, which is what
+/// `Accent::Default` means on the dtk shell.
+fn dtk_state(
+    cx: &App,
+) -> (
+    dtk_gpui::theme::ColorType,
+    dtk_gpui::theme::SizeMode,
+    Option<Hsla>,
+) {
+    use dtk_gpui::theme::{ColorType, SizeMode};
+
+    let appearance = config::get(cx).appearance.clone();
+    let settings = ThemeSettings::from_config(&appearance);
+    let resolved = settings.mode.resolve(cx.window_appearance().into());
+    let color = match resolved {
+        Mode::Light => ColorType::Light,
+        Mode::Dark => ColorType::Dark,
+    };
+    let size = if appearance.density == "compact" {
+        SizeMode::Compact
+    } else {
+        SizeMode::Normal
+    };
+    let accent = match settings.accent {
+        Accent::Default => None,
+        other => Some(other.color(resolved)),
+    };
+    (color, size, accent)
+}
+
+/// An [`Hsla`] as the dtk palette spells it.
+fn dtk_color(color: Hsla) -> dtk_gpui::theme::DtkColor {
+    let rgb = color.to_rgb();
+    dtk_gpui::theme::DtkColor::rgba(
+        f64::from(rgb.r.clamp(0., 1.)),
+        f64::from(rgb.g.clamp(0., 1.)),
+        f64::from(rgb.b.clamp(0., 1.)),
+        f64::from(color.a.clamp(0., 1.)),
+    )
+}
+
+/// What the last [`sync_dtk`] (or [`init_dtk`]) installed, so a config write
+/// that moves none of the three dtk layers rebuilds nothing. The accent is
+/// packed (`packed`) and `None` keeps "the platform's own" apart from a color.
+#[derive(Default)]
+struct DtkInstalled(Option<(bool, Option<u32>, bool)>);
+
+impl Global for DtkInstalled {}
+
 /// Install the DTK side of the re-shell: gpui-kit's component systems, the
-/// DTK palette resolved from the stored appearance, the system's font config,
-/// the locale the library's own strings speak, and the icon state. Runs once
-/// at startup, after the config is loaded, so the first frame is already in
-/// the right mode; `sync` below keeps dressing the transitional ely chrome
-/// until the re-shell replaces it.
+/// DTK palette resolved from the stored appearance (mode, density and the
+/// accent injection), the system's font config, the locale the library's own
+/// strings speak, and the icon state. Runs once at startup, after the config
+/// is loaded, so the first frame is already in the right mode; [`sync`]
+/// below keeps both dressings — the transitional ely chrome and this one —
+/// following the config.
 pub fn init_dtk(cx: &mut App) {
     use dtk_gpui::icons::DtkIconState;
-    use dtk_gpui::theme::{ColorType, DtkTheme, FontConfig, SizeMode};
+    use dtk_gpui::theme::{DtkTheme, FontConfig};
 
     gpui_kit::init(cx);
-    let mode = {
-        let appearance = config::get(cx).appearance.clone();
-        ThemeSettings::from_config(&appearance).mode
-    };
-    let resolved = mode.resolve(cx.window_appearance().into());
-    DtkTheme::init_with_size_mode(
-        cx,
-        match resolved {
-            Mode::Light => ColorType::Light,
-            Mode::Dark => ColorType::Dark,
-        },
-        SizeMode::Normal,
-    );
+    let (color, size, accent) = dtk_state(cx);
+    DtkTheme::init_with_size_mode(cx, color, size);
     // The DTK rule is the system's own UI face — deepin names it through the
     // `.SystemUIFont` mapping — and zenix sets no face of its own. The
     // terminal keeps naming its mono face where its cells need the advance.
     DtkTheme::set_font(cx, FontConfig::system());
+    DtkTheme::set_accent(cx, accent.map(dtk_color));
     let locale = config::get(cx).appearance.locale.clone();
     dtk_gpui::widgets::i18n::set_locale(&locale);
     DtkIconState::init(cx);
+    let key = (
+        color == dtk_gpui::theme::ColorType::Dark,
+        accent.map(packed),
+        size == dtk_gpui::theme::SizeMode::Compact,
+    );
+    cx.set_global(DtkInstalled(Some(key)));
+}
+
+/// The dtk half of a config-appearance reinstall: the palette's light/dark,
+/// the accent injection and the size mode follow the same four layers the
+/// ely dressing does. A call whose three layers already match does nothing,
+/// so an unrelated write rebuilds nothing; a dtk global that has not been
+/// installed yet (a test app, or a startup that has not reached
+/// [`init_dtk`]) is skipped rather than created.
+fn sync_dtk(cx: &mut App) {
+    use dtk_gpui::theme::{DtkTheme, SizeMode};
+
+    if cx.try_global::<dtk_gpui::theme::DtkTheme>().is_none() {
+        return;
+    }
+    let (color, size, accent) = dtk_state(cx);
+    let key = (
+        color == dtk_gpui::theme::ColorType::Dark,
+        accent.map(packed),
+        size == SizeMode::Compact,
+    );
+    if cx
+        .try_global::<DtkInstalled>()
+        .and_then(|installed| installed.0)
+        == Some(key)
+    {
+        return;
+    }
+    DtkTheme::set_color_type(cx, color);
+    DtkTheme::set_accent(cx, accent.map(dtk_color));
+    DtkTheme::set_size_mode(cx, size);
+    cx.set_global(DtkInstalled(Some(key)));
 }
 
 /// Dress the component library in the config's appearance.
@@ -412,6 +522,9 @@ pub fn sync(cx: &mut App) {
     }
     let settings = ThemeSettings::from_config(&config::get(cx).appearance);
     let mode = settings.mode.resolve(cx.window_appearance().into());
+    // The dtk half follows the same layers; its own guard keeps an unrelated
+    // write from rebuilding the dtk palette or re-applying its theme JSON.
+    sync_dtk(cx);
     // The library's own components read its catalogs — the palette's
     // placeholder, its empty line and its recency heading among them — so its
     // locale follows the config's before any of them is drawn. This is not
@@ -559,7 +672,7 @@ mod tests {
                 Mode::Dark => Palette::dark(false),
             };
             let palette = settings.palette(mode);
-            assert_eq!(palette.accent, base.chart[0]);
+            assert_eq!(palette.accent, Accent::Blue.color(mode));
             assert_ne!(palette.accent_hover, palette.accent);
             let ink = contrast(palette.accent, palette.on_accent);
             assert_eq!(
@@ -620,28 +733,30 @@ mod tests {
     #[test]
     fn the_terminal_follows_the_mode_unless_told_otherwise() {
         let follows = ThemeSettings::default();
+        // Each tone draws its own chart: dark pastels on the dark ground,
+        // darker inks on the light one.
         assert_eq!(
             follows.terminal_colors(Mode::Light),
-            Palette::light(false).ansi
+            terminal_ansi(Mode::Light).map(|hex| rgb(hex).into())
         );
         assert_eq!(
             follows.terminal_colors(Mode::Dark),
-            Palette::dark(false).ansi
+            terminal_ansi(Mode::Dark).map(|hex| rgb(hex).into())
+        );
+        assert_ne!(
+            follows.terminal_colors(Mode::Light),
+            follows.terminal_colors(Mode::Dark)
         );
 
+        // The anchor lives in the whole grid (chart, ground and ink together):
+        // a terminal that does not follow paints the dark tone's theme in a
+        // light chrome — `the_anchored_terminal_keeps_the_dark_grid...` pins it.
         let anchored = ThemeSettings {
             terminal_follows_mode: false,
             ..ThemeSettings::default()
         };
-        assert_eq!(
-            anchored.terminal_colors(Mode::Light),
-            Palette::dark(false).ansi,
-            "the dark anchor holds in a light chrome"
-        );
-        assert_eq!(
-            anchored.terminal_colors(Mode::Dark),
-            Palette::dark(false).ansi
-        );
+        assert_eq!(anchored.terminal_tone(Mode::Light), Mode::Dark);
+        assert_eq!(anchored.terminal_tone(Mode::Dark), Mode::Dark);
     }
 
     /// The grid takes the tone's palette as it is: the sixteen entries, its
@@ -655,20 +770,26 @@ mod tests {
             ..ThemeSettings::default()
         };
         for mode in [Mode::Light, Mode::Dark] {
-            let palette = tone_palette(mode);
+            let tone = settings.terminal_tone(mode);
             let theme = settings.terminal_theme(mode);
-            assert_eq!(theme.palette[..16], palette.ansi.map(packed));
-            assert_eq!(theme.foreground, packed(palette.fg));
+            assert_eq!(theme.palette[..16], terminal_ansi(tone));
+            assert_eq!(theme.foreground, terminal_tone_colors(tone).1);
             assert_eq!(theme.cursor, theme.foreground);
-            assert_eq!(theme.muted, packed(palette.fg_subtle));
+            assert_eq!(theme.muted, terminal_tone_colors(tone).2);
             assert_eq!(theme.bold, None);
             assert_eq!(
                 theme.background,
-                packed(match mode {
-                    Mode::Light => palette.bg,
-                    Mode::Dark => palette.sunken,
-                }),
+                terminal_tone_colors(tone).0,
                 "{mode:?}: the grid's ground"
+            );
+            // The grounds by name: the page's own in light, sunken in dark.
+            assert_eq!(
+                theme.background,
+                if tone == Mode::Light {
+                    0xfcfaf7
+                } else {
+                    0x202020
+                }
             );
         }
     }
@@ -858,6 +979,63 @@ mod tests {
         // font, so a sync must leave the theme's families where it found them.
         assert_eq!(ui_face.as_ref(), "Inter");
         assert_eq!(mono_face.as_ref(), "JetBrains Mono");
+    }
+
+    /// The dtk half follows the same config: the design's default installs a
+    /// dark palette with the platform's own accent, a mode or accent move
+    /// reinstalls, and an unrelated write rebuilds nothing.
+    #[gpui::test]
+    fn the_dtk_half_follows_the_config(cx: &mut TestAppContext) {
+        let absent = std::env::temp_dir().join("zenix-theme-test-dtk.json");
+        // The writes below save the file; a stale one from a previous run
+        // would be the config this test means to build from scratch.
+        let _ = std::fs::remove_file(&absent);
+        cx.update(|cx| {
+            ChromeTheme::init(cx);
+            gpui_kit::init(cx);
+            cx.set_global(config::ConfigStore::load_from(absent));
+            init_dtk(cx);
+            sync(cx);
+        });
+        assert_eq!(
+            cx.read(|cx| cx
+                .try_global::<DtkInstalled>()
+                .and_then(|installed| installed.0)),
+            Some((true, None, false)),
+            "dark default, the platform's own accent, comfortable density"
+        );
+        cx.read(|cx| {
+            use dtk_gpui::theme::ActiveDtkTheme as _;
+            assert_eq!(cx.dtk_color_type(), dtk_gpui::theme::ColorType::Dark);
+        });
+
+        cx.update(|cx| {
+            config::update(cx, |config| {
+                config.appearance.mode = config::ThemeMode::Light;
+                config.appearance.accent = config::AccentChoice::Blue;
+            });
+        });
+        assert_eq!(
+            cx.read(|cx| cx
+                .try_global::<DtkInstalled>()
+                .and_then(|installed| installed.0)),
+            Some((false, Some(packed(Accent::Blue.color(Mode::Light))), false))
+        );
+        cx.read(|cx| {
+            use dtk_gpui::theme::ActiveDtkTheme as _;
+            assert_eq!(cx.dtk_color_type(), dtk_gpui::theme::ColorType::Light);
+        });
+
+        cx.update(|cx| {
+            config::update(cx, |config| config.terminal.font_size = 15.0);
+        });
+        assert_eq!(
+            cx.read(|cx| cx
+                .try_global::<DtkInstalled>()
+                .and_then(|installed| installed.0)),
+            Some((false, Some(packed(Accent::Blue.color(Mode::Light))), false)),
+            "an unrelated write rebuilds nothing"
+        );
     }
 
     /// A `mode: system` chrome follows the system's appearance while the

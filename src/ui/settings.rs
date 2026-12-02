@@ -76,7 +76,7 @@ use gpui::{
 use super::commands;
 use super::keymap::Keymap;
 use super::shell::Root;
-use super::theme::{Accent, CodeTheme, ThemeSettings, tone_palette};
+use super::theme::{Accent, CodeTheme, ThemeSettings};
 use crate::api_provider::{self, ApiFormat, ApiProviderConfig, ModelConfig, ThinkingLevel};
 use crate::config;
 use crate::herdr::LiveState;
@@ -1242,13 +1242,12 @@ fn mode_control(mode: config::ThemeMode) -> AnyElement {
 /// `#rrggbb`, so the file always says which of the two the owner picked.
 fn accent_control(cx: &App) -> AnyElement {
     let mode = cx.theme().mode();
-    let palette = tone_palette(mode);
     let current = ThemeSettings::from_config(&config::get(cx).appearance)
         .accent
-        .color(&palette);
+        .color(mode);
     let presets: Vec<(String, Hsla)> = Accent::PRESETS
         .into_iter()
-        .map(|accent| (t(accent.label_key()), accent.color(&palette)))
+        .map(|accent| (t(accent.label_key()), accent.color(mode)))
         .collect();
     AccentColorPicker::new("settings-accent", current, presets, move |color, _, cx| {
         let choice = accent_choice(color, mode);
@@ -1261,9 +1260,8 @@ fn accent_control(cx: &App) -> AnyElement {
 /// compared in the mode the picker was drawn in, which is the mode whose
 /// colors it showed; anything else is the well's, kept as `#rrggbb`.
 fn accent_choice(color: Hsla, mode: Mode) -> config::AccentChoice {
-    let palette = tone_palette(mode);
     for accent in Accent::PRESETS {
-        if accent.color(&palette) == color {
+        if accent.color(mode) == color {
             let name = match accent {
                 Accent::Default => "default",
                 Accent::Blue => "blue",
@@ -2763,9 +2761,8 @@ mod tests {
     #[test]
     fn every_accent_preset_survives_the_picker() {
         for mode in [Mode::Light, Mode::Dark] {
-            let palette = tone_palette(mode);
             for accent in Accent::PRESETS {
-                let chosen = accent_choice(accent.color(&palette), mode);
+                let chosen = accent_choice(accent.color(mode), mode);
                 assert!(
                     !matches!(chosen, config::AccentChoice::Custom(_)),
                     "{accent:?}"

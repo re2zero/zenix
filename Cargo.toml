@@ -64,7 +64,7 @@ ely-settings = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "0
 # rides the same gpui-pre snapshot, so an entity crosses the seam as-is.
 # Pinned while the re-shell lands; the facade's crates are consumed from
 # their git source (they are path deps inside it and publish nowhere).
-dtk-gpui = { git = "file:///home/zero/deeprs/dtk-gpui", rev = "002e2b41f5b957067000500789d54d11b6d79bfa" }
+dtk-gpui = { git = "file:///home/zero/deeprs/dtk-gpui", rev = "aa7b93905963b74c45731d6ab14400ba26805b85" }
 gpui-kit = "0.11.0"
 jiff = "0.2"
 

@@ -1636,7 +1636,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 [[package]]
 name = "dtk-gpui"
 version = "0.1.1"
-source = "git+file:///home/zero/deeprs/dtk-gpui?rev=002e2b41f5b957067000500789d54d11b6d79bfa#002e2b41f5b957067000500789d54d11b6d79bfa"
+source = "git+file:///home/zero/deeprs/dtk-gpui?rev=aa7b93905963b74c45731d6ab14400ba26805b85#aa7b93905963b74c45731d6ab14400ba26805b85"
 dependencies = [
  "gpui-kit",
  "icons",
@@ -3887,7 +3887,7 @@ dependencies = [
 [[package]]
 name = "icons"
 version = "0.1.1"
-source = "git+file:///home/zero/deeprs/dtk-gpui?rev=002e2b41f5b957067000500789d54d11b6d79bfa#002e2b41f5b957067000500789d54d11b6d79bfa"
+source = "git+file:///home/zero/deeprs/dtk-gpui?rev=aa7b93905963b74c45731d6ab14400ba26805b85#aa7b93905963b74c45731d6ab14400ba26805b85"
 dependencies = [
  "gpui-kit",
  "image",
@@ -8034,7 +8034,7 @@ dependencies = [
 [[package]]
 name = "theme"
 version = "0.1.1"
-source = "git+file:///home/zero/deeprs/dtk-gpui?rev=002e2b41f5b957067000500789d54d11b6d79bfa#002e2b41f5b957067000500789d54d11b6d79bfa"
+source = "git+file:///home/zero/deeprs/dtk-gpui?rev=aa7b93905963b74c45731d6ab14400ba26805b85#aa7b93905963b74c45731d6ab14400ba26805b85"
 dependencies = [
  "gpui-kit",
  "log",
@@ -9306,7 +9306,7 @@ checksum = "72069c3113ab32ab29e5584db3c6ec55d416895e60715417b5b883a357c3e471"
 [[package]]
 name = "widgets"
 version = "0.1.1"
-source = "git+file:///home/zero/deeprs/dtk-gpui?rev=002e2b41f5b957067000500789d54d11b6d79bfa#002e2b41f5b957067000500789d54d11b6d79bfa"
+source = "git+file:///home/zero/deeprs/dtk-gpui?rev=aa7b93905963b74c45731d6ab14400ba26805b85#aa7b93905963b74c45731d6ab14400ba26805b85"
 dependencies = [
  "dirs 6.0.0",
  "gpui-kit",
