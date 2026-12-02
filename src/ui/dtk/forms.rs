@@ -5,7 +5,10 @@
 //! [`InputState`] (selection, undo, IME and clipboard are its own) with the
 //! event vocabulary the shell subscribes to ([`InputEvent`]). [`Input`] frames
 //! one through DTK's `line_edit`, so a field wears the DTK palette and height.
-//! The rest are drawn here with the same palette.
+//! [`TextArea`] is the same shape over the multi-line editing engine
+//! ([`TextareaState`]), drawn bare because its owner composes the frame — the
+//! conversation's composer card is one. The rest are drawn here with the same
+//! palette.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -16,7 +19,7 @@ use gpui::{
     RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
     anchored, canvas, deferred, div, prelude::*,
 };
-use gpui_kit::base::input::{InputEvent as BaseEvent, InputState};
+use gpui_kit::base::input::{InputEvent as BaseEvent, InputState, Textarea, TextareaState};
 
 use super::buttons::{Button, ButtonVariant, IconButton};
 use super::icons::{Icon, IconName};
@@ -124,6 +127,22 @@ impl TextInput {
         cx.notify();
     }
 
+    /// Replaces the text now, with a window at hand: the open field shows it in
+    /// this frame, not the next. Used where the field is about to be focused
+    /// and read back in the same gesture (the history row's rename).
+    pub(crate) fn set_text_now(
+        &mut self,
+        text: impl Into<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text: SharedString = text.into();
+        self.text = text.to_string();
+        self.pending = None;
+        self.state
+            .update(cx, |state, cx| state.set_value(text, window, cx));
+    }
+
     /// The field's focus handle.
     pub fn focus(&self) -> &FocusHandle {
         &self.focus
@@ -175,6 +194,148 @@ impl Render for TextInput {
         gpui_kit::Styled::h(field, gpui::px(height as f32))
             .border_1()
             .border_color(border)
+    }
+}
+
+/// Editable multi-line text: the same engine and event vocabulary as
+/// [`TextInput`], drawn bare so the owner composes the frame around it (the
+/// conversation's composer card draws its own border, radius and focus ring).
+/// Enter submits when the owner asks it to; Shift-Enter keeps the line break.
+pub struct TextArea {
+    state: Entity<TextareaState>,
+    /// What it shows while empty.
+    placeholder: SharedString,
+    /// What the engine was last told to show while empty.
+    engine_placeholder: SharedString,
+    /// The text last seen; reads stay in step with the engine.
+    text: String,
+    /// A programmatic replacement waiting for the next paint's window.
+    pending: Option<SharedString>,
+    focus: FocusHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<InputEvent> for TextArea {}
+
+impl Focusable for TextArea {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl TextArea {
+    /// An empty multi-line field; a Tab stop.
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let state = cx.new(|cx| TextareaState::new(window, cx));
+        let focus = state.read(cx).focus_handle(cx).clone();
+        let subscription = cx.subscribe(
+            &state,
+            |this: &mut TextArea, state: Entity<TextareaState>, event: &BaseEvent, cx| match event {
+                BaseEvent::Change => {
+                    this.text = state.read(cx).value().to_string();
+                    cx.emit(InputEvent::Changed);
+                }
+                BaseEvent::PressEnter { shift, .. } => {
+                    if !shift {
+                        cx.emit(InputEvent::Submit);
+                    }
+                }
+                BaseEvent::Focus => cx.emit(InputEvent::Focus),
+                BaseEvent::Blur => cx.emit(InputEvent::Blur),
+            },
+        );
+        Self {
+            state,
+            placeholder: SharedString::default(),
+            engine_placeholder: SharedString::default(),
+            text: String::new(),
+            pending: None,
+            focus,
+            _subscriptions: vec![subscription],
+        }
+    }
+
+    /// Grows with the content from `min_rows` through `max_rows`.
+    pub fn auto_grow(self, min_rows: usize, max_rows: usize, cx: &mut Context<Self>) -> Self {
+        self.state
+            .update(cx, |state, cx| state.set_auto_grow(min_rows, max_rows, cx));
+        self
+    }
+
+    /// Whether Enter is a submit (and Shift-Enter the line break). Off, both
+    /// break the line, which is the engine's own default.
+    pub fn submit_on_enter(self, submit: bool, cx: &mut Context<Self>) -> Self {
+        self.state
+            .update(cx, |state, cx| state.set_submit_on_enter(submit, cx));
+        self
+    }
+
+    /// What it shows while empty.
+    pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
+        self.placeholder = text.into();
+        self
+    }
+
+    /// The text as it stands.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Replaces the whole text; the field shows it on its next paint, with the
+    /// caret at its end.
+    pub fn set_text(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let text = text.into();
+        self.text = text.to_string();
+        self.pending = Some(text);
+        cx.notify();
+    }
+
+    /// The field's focus handle.
+    pub fn focus(&self) -> &FocusHandle {
+        &self.focus
+    }
+
+    /// The caret's box in window coordinates, once it has been painted; the
+    /// IME's candidate window anchors here.
+    pub fn caret_bounds(&self, cx: &App) -> Option<Bounds<Pixels>> {
+        let state = self.state.read(cx);
+        let cursor = state.cursor();
+        state.range_to_bounds(&(cursor..cursor))
+    }
+
+    /// The caret as a byte offset into the text.
+    pub fn cursor(&self, cx: &App) -> usize {
+        self.state.read(cx).cursor()
+    }
+
+    /// Applies a pending replacement now that a window is at hand.
+    pub(crate) fn settle(&mut self, window: &mut Window, cx: &mut App) {
+        if self.engine_placeholder != self.placeholder {
+            let placeholder = self.placeholder.clone();
+            self.engine_placeholder = placeholder.clone();
+            self.state.update(cx, |state, cx| {
+                state.set_placeholder(placeholder, window, cx)
+            });
+        }
+        let Some(text) = self.pending.take() else {
+            return;
+        };
+        let end = text.len();
+        self.state.update(cx, |state, cx| {
+            state.set_value(text, window, cx);
+            // A programmatic write leaves the multi-line engine's selection at
+            // the start; the reader asked to see and continue this text, so the
+            // caret goes to its end.
+            state.set_selected_range(end..end, cx);
+        });
+    }
+}
+
+impl Render for TextArea {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.settle(window, cx);
+        let state = self.state.clone();
+        Textarea::new(&state)
     }
 }
 

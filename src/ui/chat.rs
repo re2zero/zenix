@@ -26,31 +26,29 @@
 //!   what the model asked for; the surrounding copy goes through
 //!   `crate::i18n`.
 //!
-//! Several library components are deliberately composed rather than used
-//! whole, because their copy is English and the chrome's copy is the reader's:
-//! the empty state (`WelcomeScreen` prints a fixed "Good morning"), the
-//! reasoning header (`ThinkingDuration` prints "Thought for …"), the tool card
-//! (`ToolCallCard` labels its folds "Arguments" / "Result" / "Error"), the
-//! error card (`ErrorMessage` says "Try again"), the approval gate
-//! (`PermissionPrompt`'s three answers are English) and the message footer's
-//! actions (`MessageActions` tooltips). Since U5 the conversation is drawn as
-//! blocks rather than bubbles: a user turn is a narrow strip on the right, the
+//! The surfaces are composed here rather than taken whole, because their copy
+//! is the reader's: the welcome block (instead of a fixed "Good morning"), the
+//! reasoning header (its length is this view's own words), the tool row (its
+//! folds are named in the locale), the error card, the approval gate and the
+//! message footer's actions. Since U5 the conversation is drawn as blocks
+//! rather than bubbles: a user turn is a narrow strip on the right, the
 //! model's words are the full column, and a tool call is one flat step row —
-//! no avatar, no name, no role label. The library still draws the frame and the
-//! text: `ChatContainer`, `MessageList`, `StreamingMarkdown`, `StreamingText`,
-//! `SuggestionChips`, `ThinkingIndicator` and `step_mark`. The history rows'
-//! rename field is the library's `Editing` driven from a pencil press, not its
-//! click-to-edit `InlineEdit`: a row press must stay the way into a
-//! conversation.
+//! no avatar, no name, no role label. The model's words are gpui-base's
+//! [`TextView`] over a per-row [`TextViewState`]: streaming appends the delta
+//! (`set_text` keeps what an extension adds), the text is selectable and
+//! copyable, and fenced code is highlighted through the skin's syntax palette.
+//! The history rows' rename field is the skin's [`TextInput`] driven from a
+//! pencil press, not a click-to-edit title: a row press must stay the way into
+//! a conversation.
 //!
-//! The composer is the one place where the library's own composite was set
-//! aside: `PromptInput` draws its frame and its send button, and the design
-//! asks for a row of `context / + / permission / model · level / send` around
-//! the field. So the card is composed here while the field, its `/`
-//! suggestions and its IME stay the library's (`TextInput` + `Suggestions`);
-//! the card's popups float over the conversation through the library's
-//! `float`, anchored to the card's own measured bounds. `Ctrl-T` walks the
-//! reasoning levels, and both the model and the level land in
+//! The composer is the one place where a whole input card was set aside: the
+//! design asks for a row of `context / + / permission / model · level / send`
+//! around the field, so the card is composed here while the field stays the
+//! editing engine's own ([`TextArea`] over gpui-base's `TextareaState`, with
+//! its IME, selection and undo). Its `/` menu is read from the field's text and
+//! drawn as a panel over the conversation; the card's popups float through
+//! `deferred`/`anchored`, placed from the card's own measured bounds. `Ctrl-T`
+//! walks the reasoning levels, and both the model and the level land in
 //! `api-providers.json`, so the models page and the panel read one file.
 //!
 //! The row's own meanings (2026-11-02): the `+` is attachments and the few
@@ -75,30 +73,25 @@
 //! that lies.
 
 use std::collections::HashSet;
-use std::rc::Rc;
+use std::f32::consts::TAU;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ely_chat::{
-    ChatContainer, MessageList, StepState, StreamingMarkdown, StreamingText, SuggestionChips,
-    ThinkingIndicator, step_mark,
-};
-use ely_core::buttons::{Button, ButtonVariant, IconButton, SegmentedControl};
-use ely_core::forms::{
-    Choice, Editing, Enter, Input, InputEvent, OnValue, Pick, Suggestions, TextInput,
-    active_trigger, float, replace_trigger,
-};
-use ely_core::motion::ProgressRing;
-use ely_core::primitives::{Disclosure, Icon, IconName, Tooltip, raise};
-use ely_core::theme::{ActiveTheme, ControlSize, IconSize, Radius, TextSize};
-use ely_core::typography::{Ellipsis, KbdCombo, relative_text};
+use crate::ui::dtk::buttons::{Button, ButtonVariant, IconButton, SegmentedControl};
+use crate::ui::dtk::forms::{Input, InputEvent, TextArea, TextInput};
+use crate::ui::dtk::primitives::{Disclosure, Icon, IconName, Tooltip};
+use crate::ui::dtk::theme::{ActiveTheme, ControlSize, IconSize, Radius, Syntax, TextSize};
+use crate::ui::dtk::typography::{Ellipsis, KbdCombo};
 use gpui::{
-    AnyElement, App, Bounds, ClipboardItem, Context, ElementId, Entity, FocusHandle, FontWeight,
-    IntoElement, ParentElement, PathPromptOptions, Pixels, Render, SharedString, Styled,
-    Subscription, Task, WeakEntity, Window, anchored, canvas, div, point, prelude::*, px, relative,
-    rems,
+    Anchor, AnyElement, App, Bounds, ClipboardItem, Context, Entity, FocusHandle, FontWeight,
+    HighlightStyle, IntoElement, ParentElement, PathBuilder, PathPromptOptions, Pixels, Render,
+    ScrollHandle, SharedString, Stateful, Styled, Subscription, Task, WeakEntity, Window, anchored,
+    canvas, deferred, div, point, prelude::*, px, relative, rems,
 };
+use gpui_kit::base::input::{MoveDown, MoveUp};
+use gpui_kit::base::text::{CodeBlock, TextView, TextViewMotion, TextViewState, TextViewStyle};
 
 use crate::ai::compactor::Compactor;
 use crate::ai::endpoint::ApiEndpoint;
@@ -264,9 +257,19 @@ pub(crate) struct ChatView {
     /// is `streaming`.
     messages: Vec<ChatMessage>,
     streaming: Option<usize>,
-    /// The library's field: multi-line, IME-aware, and the composer's own
-    /// submit rule (Enter sends, Shift-Enter breaks the line).
-    input: Entity<TextInput>,
+    /// The composer's field: the editing engine's multi-line state, with the
+    /// composer's own submit rule (Enter sends, Shift-Enter breaks the line).
+    input: Entity<TextArea>,
+    /// The conversation's scroll: new turns and streamed tokens follow the
+    /// tail while the reader is already there, and never pull them away.
+    scroll: ScrollHandle,
+    /// The `/` menu's highlighted row, while the menu is open.
+    slash_highlight: usize,
+    /// Whether Escape put the `/` menu away for the trigger being typed.
+    slash_dismissed: bool,
+    /// Its syntax palette changes when the reader picks another code theme, so
+    /// the row's highlighter is rebuilt when it moves rather than per frame.
+    markdown: Option<MarkdownParts>,
     /// Every provider that carries a key — the catalog this client has, read
     /// from the same file the settings page writes.
     providers: Vec<ApiProviderConfig>,
@@ -335,17 +338,38 @@ pub(crate) struct ChatView {
 impl ChatView {
     pub(crate) fn new(window: &mut Window, daemon_tools: bool, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
-            TextInput::new(window, cx)
-                .multi_line(2, 6)
+            TextArea::new(window, cx)
+                .auto_grow(2, 6, cx)
+                .submit_on_enter(true, cx)
                 .placeholder(t("ai.placeholder"))
         });
         let changed = cx.subscribe_in(
             &input,
             window,
-            |_this: &mut Self, _input, event: &InputEvent, _window, cx| {
-                if matches!(event, InputEvent::Changed) {
-                    cx.notify();
+            |_this: &mut Self, _input, event: &InputEvent, window, cx| match event {
+                // The field is being updated while this event is emitted, so
+                // nothing here reads it back: the reads and the acts run on
+                // the next effect pass, after the field's lease is over.
+                InputEvent::Changed => {
+                    cx.defer_in(window, |this, _window, cx| {
+                        let text = this.input.read(cx).text().to_owned();
+                        this.sync_slash(&text);
+                        cx.notify();
+                    });
                 }
+                InputEvent::Submit => {
+                    cx.defer_in(window, |this, window, cx| {
+                        if this.slash_open(cx) {
+                            this.pick_slash(cx);
+                            return;
+                        }
+                        let ready = this.ready(this.input.read(cx));
+                        if ready && !this.is_streaming() {
+                            this.send(window, cx);
+                        }
+                    });
+                }
+                InputEvent::Focus | InputEvent::Blur => cx.notify(),
             },
         );
         let providers = usable_providers();
@@ -354,6 +378,10 @@ impl ChatView {
             messages: Vec::new(),
             streaming: None,
             input,
+            scroll: ScrollHandle::new(),
+            slash_highlight: 0,
+            slash_dismissed: false,
+            markdown: None,
             providers,
             provider,
             error: None,
@@ -426,6 +454,56 @@ impl ChatView {
     /// Whether a turn is running.
     fn is_streaming(&self) -> bool {
         self.streaming.is_some()
+    }
+
+    /// Whether the composer has anything to send.
+    fn ready(&self, input: &TextArea) -> bool {
+        !input.text().trim().is_empty() || !self.attachments.is_empty()
+    }
+
+    /// The `/` menu's rows, while it stands open over the composer.
+    fn slash_state(&self, cx: &App) -> Option<Vec<SlashCommand>> {
+        if self.slash_dismissed || self.is_streaming() {
+            return None;
+        }
+        let input = self.input.read(cx);
+        let (_, query) = slash_query(input.text(), input.cursor(cx))?;
+        let rows = slash_matches(&query);
+        (!rows.is_empty()).then_some(rows)
+    }
+
+    /// Whether the `/` menu stands open.
+    fn slash_open(&self, cx: &App) -> bool {
+        self.slash_state(cx).is_some()
+    }
+
+    /// Keeps the menu's own state in step with the text: leaving the trigger
+    /// forgets both the highlight and an Escape's dismissal.
+    fn sync_slash(&mut self, text: &str) {
+        if !text.starts_with('/') {
+            self.slash_highlight = 0;
+            self.slash_dismissed = false;
+        }
+    }
+
+    /// Moves the `/` menu's highlight by `by` rows, wrapping at the ends.
+    fn step_slash(&mut self, by: isize, cx: &mut Context<Self>) {
+        let Some(rows) = self.slash_state(cx) else {
+            return;
+        };
+        let count = rows.len();
+        if count == 0 {
+            return;
+        }
+        let at = self.slash_highlight.min(count - 1) as isize + by;
+        self.slash_highlight = at.rem_euclid(count as isize) as usize;
+        cx.notify();
+    }
+
+    /// Runs the highlighted `/` command: the trigger is taken out of the box
+    /// and the command acts on the panel, so Enter can never also send it.
+    fn pick_slash(&mut self, cx: &mut Context<Self>) {
+        self.pick_slash_here(cx);
     }
 
     /// Start a turn: the user's text goes into the list, an empty assistant
@@ -505,6 +583,10 @@ impl ChatView {
             .filter_map(Attachment::as_part)
             .collect::<Vec<_>>();
         self.run_turn(&session_id, &provider, engine, images, cx);
+        // The turn's own row and the answer that will grow under it are what
+        // the reader is waiting for; a send that was started from the tail
+        // brings its first row into view at once.
+        self.scroll.scroll_to_bottom();
     }
 
     /// Load one of the user's own messages back into the composer and enter
@@ -749,6 +831,10 @@ impl ChatView {
     /// Fold one event into the streaming message.
     fn apply(&mut self, event: DispatchStreamEvent, cx: &mut Context<Self>) {
         let now = now_ms();
+        // Whether the reader is watching the tail decides whether the growing
+        // answer chases it; a reader who scrolled up to read is not pulled
+        // back down by a new token.
+        let follow = self.at_tail();
         // A reasoning run is the stretch between its first thinking token and
         // the next thing the model does. When that next thing arrives, the run
         // closes with its measured duration.
@@ -791,7 +877,17 @@ impl ChatView {
             Folded::Compacted(info) => self.compacted = Some(info),
             Folded::Error(error) => self.error = Some(error),
         }
+        if follow {
+            self.scroll.scroll_to_bottom();
+        }
         cx.notify();
+    }
+
+    /// Whether the conversation is scrolled to its tail — or so close that the
+    /// next row is still waiting for the reader there. At the bottom the offset
+    /// equals the maximum; scrolling up moves it back toward zero.
+    fn at_tail(&self) -> bool {
+        self.scroll.max_offset().y - self.scroll.offset().y > px(-48.)
     }
 
     /// The turn is over: what was streamed is what the session keeps.
@@ -975,6 +1071,8 @@ impl ChatView {
         if let Some(session) = session {
             self.restore_composer(&session);
         }
+        // Another session's newest turn is what the reader came to see.
+        self.scroll.scroll_to_bottom();
         cx.notify();
     }
 
@@ -997,11 +1095,12 @@ impl ChatView {
         self.provider = Some(provider);
     }
 
-    /// Start editing a row's title: the library's `Editing` opens a field over
-    /// the current one, all of it selected and focused. A row press stays the
-    /// way into the conversation — renaming is the pencil's job, not the
-    /// title's, so a single click never lands the reader in an editor.
+    /// Start editing a row's title: a field opens over the current one, all of
+    /// it selected and focused. A row press stays the way into the
+    /// conversation — renaming is the pencil's job, not the title's, so a
+    /// single click never lands the reader in an editor.
     fn begin_rename(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let previous = window.focused(cx);
         let Some(history) = self.history.as_mut() else {
             return;
         };
@@ -1013,36 +1112,84 @@ impl ChatView {
         else {
             return;
         };
-        let editing = cx.new(|_| Editing::default());
-        let weak = cx.entity().downgrade();
-        let session_id = id.to_owned();
-        editing.update(cx, |owner, _| {
-            owner.on_commit = Some(Rc::new(move |text: &SharedString, _, cx| {
-                if let Some(panel) = weak.upgrade() {
-                    let session_id = session_id.clone();
-                    let title = text.to_string();
-                    panel.update(cx, |panel, cx| panel.rename_session(&session_id, title, cx));
-                }
-            }));
+        let input = cx.new(|cx| TextInput::new(window, cx));
+        input.update(cx, |input, cx| {
+            input.set_text_now(title, window, cx);
+            // A rename usually replaces the whole title, so the field opens
+            // with all of it selected: typing starts over, Enter keeps.
+            let state = input.state().clone();
+            state.update(cx, |state, cx| state.select_all(window, cx));
         });
-        Editing::begin(&editing, title, window, cx);
-        history.renaming = Some((id.to_owned(), editing));
+        let focus = input.read(cx).focus().clone();
+        window.focus(&focus, cx);
+        let session_id = id.to_owned();
+        let mut subscriptions = Vec::new();
+        subscriptions.push(cx.subscribe_in(
+            &input,
+            window,
+            move |_this: &mut ChatView, input, event: &InputEvent, window, cx| {
+                let restore = match event {
+                    InputEvent::Submit => true,
+                    InputEvent::Blur => false,
+                    _ => return,
+                };
+                let input = input.clone();
+                let session_id = session_id.clone();
+                // The field is mid-update while this event is emitted; its
+                // text is read on the next effect pass.
+                cx.defer_in(window, move |this, window, cx| {
+                    let title = input.read(cx).text().to_owned();
+                    this.finish_rename(&session_id, title, restore, window, cx);
+                });
+            },
+        ));
+        history.renaming = Some(Renaming {
+            id: id.to_owned(),
+            input,
+            previous,
+            _subscriptions: subscriptions,
+        });
         cx.notify();
     }
 
     /// The edit's Escape: the field closes and the title stays as it was.
     fn cancel_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((_, editing)) = self
+        let Some(renaming) = self
             .history
             .as_mut()
             .and_then(|history| history.renaming.take())
         else {
             return;
         };
-        editing.update(cx, |editing, cx| {
-            editing.finish(true, window, cx);
-            editing.give_back(window, cx);
-        });
+        if let Some(previous) = renaming.previous {
+            window.focus(&previous, cx);
+        }
+        cx.notify();
+    }
+
+    /// The field's Enter or blur: the title is written and the field closes.
+    /// Enter puts the keyboard back where it was; a blur came from a press
+    /// elsewhere, so that press keeps the focus it just took.
+    fn finish_rename(
+        &mut self,
+        id: &str,
+        title: String,
+        restore: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let previous = self
+            .history
+            .as_mut()
+            .and_then(|history| history.renaming.take())
+            .and_then(|renaming| renaming.previous);
+        if restore && let Some(previous) = previous {
+            window.focus(&previous, cx);
+        }
+        let title = title.trim().to_owned();
+        if !title.is_empty() {
+            self.rename_session(id, title, cx);
+        }
         cx.notify();
     }
 
@@ -1354,6 +1501,22 @@ impl ChatView {
         self.messages.len() + self.trailing().len()
     }
 
+    /// The markdown dress and highlighter the message rows draw with, rebuilt
+    /// only when the reader moves the code theme.
+    fn markdown_parts(&mut self, cx: &App) -> MarkdownParts {
+        let syntax = cx.theme().colors.syntax.clone();
+        let stale = self
+            .markdown
+            .as_ref()
+            .is_none_or(|parts| parts.syntax != syntax);
+        if stale {
+            self.markdown = Some(build_markdown_parts(cx));
+        }
+        self.markdown
+            .clone()
+            .unwrap_or_else(|| build_markdown_parts(cx))
+    }
+
     /// The trailing rows, in drawing order.
     fn trailing(&self) -> Vec<Trailing<'_>> {
         let mut rows = Vec::new();
@@ -1588,18 +1751,26 @@ struct History {
     /// The row whose delete button has been pressed once and is waiting for
     /// the confirm bar's answer.
     confirm: Option<String>,
-    /// The row whose title is being edited, with the library's `Editing`
-    /// running its field. A press on the pencil opens it; Enter or a blur
-    /// keeps, Escape reverts.
-    renaming: Option<(String, Entity<Editing>)>,
+    /// The row whose title is being edited, with the field that edits it. A
+    /// press on the pencil opens it; Enter or a blur keeps, Escape reverts.
+    renaming: Option<Renaming>,
+}
+
+/// One row's open rename field: the session it belongs to, the field itself,
+/// the focus it borrowed (given back on Enter or Escape), and the
+/// subscriptions that end with it.
+struct Renaming {
+    id: String,
+    input: Entity<TextInput>,
+    previous: Option<FocusHandle>,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The panel's tab strip already says which tab this is, so the view
-        // opens with the conversation rather than a second title row. The
-        // library's frame keeps the messages above and the composer at the
-        // bottom; the panel only decides which body goes between them.
+        // opens with the conversation rather than a second title row: the
+        // scrolling conversation above, the composer card at the bottom.
         let quiet = self.messages.is_empty()
             && self.error.is_none()
             && self.pending_approval.is_none()
@@ -1609,40 +1780,44 @@ impl Render for ChatView {
         } else if quiet {
             self.welcome(cx)
         } else {
-            self.conversation(cx)
+            self.conversation(window, cx)
         };
-        ChatContainer::new(body).composer(self.composer(window, cx))
+        let composer = self.composer(window, cx);
+        div()
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(div().flex_1().min_h_0().w_full().child(body))
+            .child(div().flex_none().w_full().px_3().pb_3().child(composer))
     }
 }
 
 impl ChatView {
-    /// The conversation: one bubble per message, then whatever the turn left
+    /// The conversation: one block per message, then whatever the turn left
     /// waiting — a gate, a failure, a compaction note — above the composer.
-    fn conversation(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// Every row is drawn at its full height: the column scrolls, a new turn
+    /// starts at the tail, and streamed tokens follow it only while the reader
+    /// is already there.
+    fn conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let weak = cx.entity().downgrade();
         let count = self.row_count();
-        // Each conversation gets its own list, so loading another session
-        // starts at its newest message and its scroll state is its own.
-        let id = SharedString::from(format!(
-            "chat-messages-{}",
-            self.session_id.as_deref().unwrap_or("new")
-        ));
-        // The list's own padding: the library's list lays rows at content
-        // width, so the breathing room belongs to the frame around it.
+        let markdown = self.markdown_parts(cx);
+        let mut rows = div().w_full().flex().flex_col();
+        for index in 0..count {
+            if let Some(model) = self.row_model(index) {
+                rows = rows.child(row_element(model, &weak, index, window, &markdown, cx));
+            }
+        }
         div()
+            .id("chat-conversation")
             .size_full()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .px_3()
             .py_3()
-            .child(MessageList::new(id, count, move |index, window, cx| {
-                let Some(panel) = weak.upgrade() else {
-                    return div().into_any_element();
-                };
-                let model = panel.read(cx).row_model(index);
-                match model {
-                    Some(model) => row_element(model, &weak, index, window, cx),
-                    None => div().into_any_element(),
-                }
-            }))
+            .child(rows)
             .into_any_element()
     }
 
@@ -1656,16 +1831,23 @@ impl ChatView {
         } else {
             format!("{} {}", t("ai.config_empty"), t("ai.config_empty_hint"))
         };
-        let prompts: Vec<(SharedString, IconName)> = starter_prompts()
-            .into_iter()
-            .map(|(text, icon)| (text.into(), icon))
-            .collect();
+        let prompts = starter_prompts();
         let weak = cx.entity().downgrade();
-        let pick = move |index: usize, window: &mut Window, cx: &mut App| {
-            if let Some(panel) = weak.upgrade() {
-                panel.update(cx, |panel, cx| panel.use_starter(index, window, cx));
-            }
-        };
+        let mut chips = div().w_full().max_w(px(360.)).flex().flex_col().gap_1();
+        for (index, (text, icon)) in prompts.into_iter().enumerate() {
+            let press = weak.clone();
+            chips = chips.child(
+                Button::new(("chat-starter", index), text)
+                    .variant(ButtonVariant::Subtle)
+                    .icon(icon)
+                    .full_width()
+                    .on_click(move |_, window, cx| {
+                        if let Some(panel) = press.upgrade() {
+                            panel.update(cx, |panel, cx| panel.use_starter(index, window, cx));
+                        }
+                    }),
+            );
+        }
         div()
             .size_full()
             .min_h_0()
@@ -1709,11 +1891,7 @@ impl ChatView {
                     .text_color(colors.fg_muted)
                     .child(hint),
             )
-            .child(div().max_w(px(360.)).child(SuggestionChips::new(
-                "chat-starters",
-                prompts,
-                pick,
-            )))
+            .child(chips)
             .into_any_element()
     }
 
@@ -1911,46 +2089,40 @@ impl ChatView {
         let ready = !self.input.read(cx).text().trim().is_empty() || !self.attachments.is_empty();
         let streaming = self.is_streaming();
         let focused = self.input.read(cx).focus().contains_focused(window, cx);
-
-        let send = {
-            let weak = weak.clone();
-            move |window: &mut Window, cx: &mut App| {
-                if let Some(panel) = weak.upgrade() {
-                    panel.update(cx, |panel, cx| panel.send(window, cx));
-                }
-            }
-        };
+        // The `/` menu is read off the field's text; Escape and Enter are the
+        // field's own keys, so the card only takes the arrows while the menu
+        // is up — otherwise they keep moving the caret through the text.
         let field = div()
             .capture_action({
-                let send = send.clone();
-                move |_: &Enter, window: &mut Window, cx: &mut App| {
-                    cx.stop_propagation();
-                    if ready && !streaming {
-                        send(window, cx);
+                let weak = weak.clone();
+                move |_: &MoveUp, _window: &mut Window, cx: &mut App| {
+                    if let Some(panel) = weak.upgrade() {
+                        let view = panel.read(cx);
+                        let open = view.slash_open(cx);
+                        let _ = view;
+                        if open {
+                            cx.stop_propagation();
+                            panel.update(cx, |panel, cx| panel.step_slash(-1, cx));
+                        }
+                    }
+                }
+            })
+            .capture_action({
+                let weak = weak.clone();
+                move |_: &MoveDown, _window: &mut Window, cx: &mut App| {
+                    if let Some(panel) = weak.upgrade() {
+                        let view = panel.read(cx);
+                        let open = view.slash_open(cx);
+                        let _ = view;
+                        if open {
+                            cx.stop_propagation();
+                            panel.update(cx, |panel, cx| panel.step_slash(1, cx));
+                        }
                     }
                 }
             })
             .text_size(base)
             .child(self.input.clone());
-        let on_command: OnValue = {
-            let weak = weak.clone();
-            Rc::new(
-                move |value: &SharedString, _window: &mut Window, cx: &mut App| {
-                    if let Some(panel) = weak.upgrade() {
-                        let value = value.to_string();
-                        panel.update(cx, |panel, cx| panel.run_chat_command(&value, cx));
-                    }
-                },
-            )
-        };
-        let field = command_offers(
-            "chat-composer-offers".into(),
-            &self.input,
-            &starter_commands(),
-            on_command,
-            cx,
-        )
-        .wrap(field, window, cx);
 
         // The card's own bounds live in keyed state, written by the paint that
         // lays it out (the same shape the library's popovers use), so the menu
@@ -2075,9 +2247,7 @@ impl ChatView {
                     }
                 });
             button = match usage.fraction() {
-                Some(fraction) => {
-                    button.child(ProgressRing::new("chat-context-ring", fraction).size(rems(0.9)))
-                }
+                Some(fraction) => button.child(context_ring(fraction, cx)),
                 None => button.child(
                     div()
                         .size(px(11.))
@@ -2180,10 +2350,23 @@ impl ChatView {
                     let Some(panel) = weak.upgrade() else {
                         return;
                     };
-                    if event.keystroke.key == "escape" && panel.read(cx).menu.is_some() {
-                        cx.stop_propagation();
-                        panel.update(cx, |panel, cx| panel.close_menu(cx));
-                        return;
+                    if event.keystroke.key == "escape" {
+                        let view = panel.read(cx);
+                        let (menu, slash) = (view.menu.is_some(), view.slash_open(cx));
+                        let _ = view;
+                        if menu {
+                            cx.stop_propagation();
+                            panel.update(cx, |panel, cx| panel.close_menu(cx));
+                            return;
+                        }
+                        if slash {
+                            cx.stop_propagation();
+                            panel.update(cx, |panel, cx| {
+                                panel.slash_dismissed = true;
+                                cx.notify();
+                            });
+                            return;
+                        }
                     }
                     if event.keystroke.modifiers.control && event.keystroke.key == "t" {
                         cx.stop_propagation();
@@ -2213,7 +2396,7 @@ impl ChatView {
                         // composer holds the focus (see ui::ime).
                         let state = ime_input.read(cx);
                         if state.focus().is_focused(window) {
-                            ime::push_spot(state.caret_bounds(), window, cx);
+                            ime::push_spot(state.caret_bounds(cx), window, cx);
                         }
                         if measure.read(cx).as_ref() != Some(&bounds) {
                             measure.update(cx, |slot, cx| {
@@ -2244,7 +2427,7 @@ impl ChatView {
                 // lists give up their rows; the labels and the effort row keep
                 // theirs, so what is left on screen still says what it is.
                 let room = panel_room(bounds, window.viewport_size().height);
-                let (panel, rows) = match open {
+                let (panel, _rows) = match open {
                     ComposerMenu::Model => {
                         self.model_panel(&weak, width, room, &provider_anchor, cx)
                     }
@@ -2285,7 +2468,7 @@ impl ChatView {
                         }
                     }
                 });
-                root = root.child(float("chat-composer-menu", bounds, rows, panel, window, cx));
+                root = root.child(float_panel(bounds, panel, window));
                 // The provider flyout: the model menu's second level. It
                 // prefers the panel's right side, but it never leaves the
                 // composer's own column — a flyout hanging over the grid
@@ -2305,14 +2488,14 @@ impl ChatView {
                         .max(bounds.origin.x + px(2.))
                         .min(card_right - px(FLYOUT_WIDTH));
                     // Raised above the panel's own layer: a plain anchored
-                    // element paints under the deferred draw `float` makes,
+                    // element paints under the deferred draw the panel makes,
                     // and the panel would cover the flyout it belongs to.
                     root = root.child(
-                        raise(
-                            "chat-provider-flyout",
+                        deferred(
                             anchored()
                                 .position(point(x, row.origin.y))
-                                .anchor(gpui::Anchor::TopLeft)
+                                .anchor(Anchor::TopLeft)
+                                .snap_to_window_with_margin(px(8.))
                                 .child(
                                     measured(
                                         &provider_panel_anchor,
@@ -2325,6 +2508,15 @@ impl ChatView {
                     );
                 }
             }
+        }
+        // The `/` menu: the field's own trigger, drawn over the conversation
+        // like every other composer panel. It is read from the text rather
+        // than owned by a flag, so it cannot outlive what opened it.
+        if let Some(rows) = self.slash_state(cx)
+            && let Some(bounds) = anchor.read(cx).as_ref().copied()
+        {
+            let panel = self.slash_panel(&weak, rows, bounds.size.width.min(px(320.)), cx);
+            root = root.child(float_panel(bounds, panel, window));
         }
         root.into_any_element()
     }
@@ -2470,7 +2662,7 @@ impl ChatView {
         let colors = &theme.colors;
         let zh = crate::config::get(cx).appearance.locale.starts_with("zh");
         let Some(usage) = self.context_usage() else {
-            let panel = ely_core::forms::surface("chat-menu-context-surface", cx)
+            let panel = menu_surface("chat-menu-context-surface", cx)
                 .w(width)
                 .max_h(room)
                 .p_2()
@@ -2482,7 +2674,7 @@ impl ChatView {
         };
         let turns = self.messages.iter().filter(|m| m.role == "user").count();
         let mut rows = 2usize;
-        let panel = ely_core::forms::surface("chat-menu-context-surface", cx)
+        let panel = menu_surface("chat-menu-context-surface", cx)
             .w(width)
             .max_h(room)
             .p_2()
@@ -2515,10 +2707,7 @@ impl ChatView {
                 div()
                     .flex_shrink_0()
                     .px_2()
-                    .child(ely_core::motion::ProgressBar::new(
-                        "chat-context-bar",
-                        fraction,
-                    ))
+                    .child(progress_bar(fraction, cx))
             }))
             .child(
                 div()
@@ -2632,7 +2821,7 @@ impl ChatView {
         let theme = cx.theme();
         let colors = &theme.colors;
         let chosen = self.permission_mode();
-        let mut panel = ely_core::forms::surface("chat-menu-permission-surface", cx)
+        let mut panel = menu_surface("chat-menu-permission-surface", cx)
             .w(width)
             .p_2()
             .flex()
@@ -2761,7 +2950,7 @@ impl ChatView {
                 .color(colors.fg_subtle),
             );
 
-        let mut panel = ely_core::forms::surface("chat-menu-model-surface", cx)
+        let mut panel = menu_surface("chat-menu-model-surface", cx)
             .w(width)
             .max_h(room)
             .p_2()
@@ -2896,7 +3085,7 @@ impl ChatView {
     ) -> gpui::Stateful<gpui::Div> {
         let theme = cx.theme();
         let colors = &theme.colors;
-        let mut panel = ely_core::forms::surface("chat-menu-provider-surface", cx)
+        let mut panel = menu_surface("chat-menu-provider-surface", cx)
             .w(px(240.))
             .max_h(room)
             .p_2()
@@ -2997,7 +3186,7 @@ impl ChatView {
         let theme = cx.theme();
         let colors = &theme.colors;
         let mut rows = 0;
-        let mut panel = ely_core::forms::surface("chat-menu-command-surface", cx)
+        let mut panel = menu_surface("chat-menu-command-surface", cx)
             .w(width)
             .p_2()
             .flex()
@@ -3059,6 +3248,87 @@ impl ChatView {
             },
         );
         (panel, rows)
+    }
+
+    /// The `/` menu: the panel's own commands, filtered by what is typed after
+    /// the trigger. A press takes the trigger out of the box and runs the
+    /// command; the highlighted row is the one Enter would pick.
+    fn slash_panel(
+        &self,
+        weak: &WeakEntity<Self>,
+        rows: Vec<SlashCommand>,
+        width: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Stateful<gpui::Div> {
+        let theme = cx.theme();
+        let colors = theme.colors.clone();
+        let count = rows.len();
+        let mut panel = menu_surface("chat-slash-surface", cx)
+            .w(width)
+            .p_2()
+            .flex_col()
+            .gap_1()
+            .child(panel_label(t("ai.chat.commands"), cx));
+        for (ix, command) in rows.into_iter().enumerate() {
+            let chosen = ix == self.slash_highlight.min(count.saturating_sub(1));
+            let weak = weak.clone();
+            panel = panel.child(
+                div()
+                    .id(format!("chat-slash-row-{ix}"))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .py_1p5()
+                    .rounded(theme.radius(Radius::Sm))
+                    .when(chosen, |row| row.bg(colors.hover))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(colors.hover))
+                    .on_click(move |_, _, cx| {
+                        if let Some(panel) = weak.upgrade() {
+                            panel.update(cx, |panel, cx| {
+                                panel.slash_highlight = ix;
+                                panel.pick_slash_here(cx);
+                            });
+                        }
+                    })
+                    .child(
+                        Icon::new(if command.value == "new" {
+                            IconName::Plus
+                        } else if command.value == "history" {
+                            IconName::Clock
+                        } else {
+                            IconName::Eraser
+                        })
+                        .size(IconSize::Sm)
+                        .color(colors.fg_subtle),
+                    )
+                    .child(
+                        div()
+                            .text_size(theme.text_size(TextSize::Sm))
+                            .text_color(colors.fg)
+                            .child(command.label),
+                    ),
+            );
+        }
+        panel
+    }
+
+    /// A `/` row's press: the clicked row becomes the highlighted one and the
+    /// command runs through the same door Enter uses.
+    fn pick_slash_here(&mut self, cx: &mut Context<Self>) {
+        let Some(rows) = self.slash_state(cx) else {
+            return;
+        };
+        let Some(command) = rows.get(self.slash_highlight.min(rows.len().saturating_sub(1))) else {
+            return;
+        };
+        let value = command.value.to_owned();
+        self.input.update(cx, |input, cx| input.set_text("", cx));
+        self.slash_highlight = 0;
+        tracing::info!(target: "zenix-chat", "composer: picked {value}");
+        self.run_chat_command(&value, cx);
+        cx.notify();
     }
 }
 
@@ -3205,50 +3475,33 @@ fn token_text(tokens: u64, zh: bool) -> String {
     }
 }
 
-/// The `/` menu of the composer, built the way the library's `PromptInput`
-/// builds its own: the rows open under the trigger while the reader types.
-/// Written here because the card is ours while the field and its suggestions
-/// stay the library's.
-fn command_offers(
-    id: ElementId,
-    field: &Entity<TextInput>,
-    commands: &[Choice],
-    on_command: OnValue,
-    cx: &App,
-) -> Suggestions {
-    let input = field.read(cx);
-    let (text, caret) = (input.text().to_string(), input.cursor());
-    // The commands belong to the whole box, so the trigger must open the
-    // message rather than a word in the middle of one.
-    let active =
-        active_trigger(&text, caret, &['/'], |ch| !ch.is_whitespace()).filter(|(at, _)| *at == 0);
-    let query = active.map_or(String::new(), |(at, _)| text[at + 1..caret].to_lowercase());
-    let found: Vec<Choice> = commands
-        .iter()
-        .filter(|choice| choice.label.to_lowercase().contains(&query))
-        .cloned()
-        .collect();
-    let rows = found.clone();
-    let state = field.clone();
-    let target = field.clone();
-    let pick: Pick = Rc::new(move |ix: usize, window: &mut Window, cx: &mut App| {
-        // Rows are only offered under a trigger, but a pick that arrives
-        // without one does nothing rather than panicking.
-        let Some((at, _)) = active else {
-            return;
-        };
-        let caret = target.read(cx).cursor();
-        replace_trigger(&target, at, caret, "", cx);
-        tracing::info!(target: "zenix-chat", "composer: picked {}", found[ix].value);
-        on_command(&found[ix].value, window, cx);
-    });
-    Suggestions {
-        id,
-        state,
-        trigger: active.map(|(at, _)| at),
-        rows,
-        pick,
+/// One `/` command the composer offers. It acts on the panel rather than on
+/// the text, so Enter can pick it without sending anything.
+struct SlashCommand {
+    value: &'static str,
+    label: String,
+}
+
+/// The trigger the `/` menu answers to: the whole box opens with `/` and the
+/// query is everything after it, up to the caret. A whitespace ends the
+/// trigger; a `/` in the middle of a line is ordinary text.
+fn slash_query(text: &str, caret: usize) -> Option<(usize, String)> {
+    if !text.starts_with('/') || caret > text.len() || !text.is_char_boundary(caret) {
+        return None;
     }
+    let rest = &text[1..caret];
+    if rest.chars().any(char::is_whitespace) {
+        return None;
+    }
+    Some((0, rest.to_lowercase()))
+}
+
+/// The commands whose label contains the query, in the directory's order.
+fn slash_matches(query: &str) -> Vec<SlashCommand> {
+    starter_commands()
+        .into_iter()
+        .filter(|command| command.label.to_lowercase().contains(query))
+        .collect()
 }
 
 /// One row of the model menu, copied out of the provider so the popup can be
@@ -3319,6 +3572,423 @@ fn panel_room(anchor: Bounds<Pixels>, viewport: Pixels) -> Pixels {
     let below = viewport - anchor.bottom();
     let side = if above > below { above } else { below };
     (side - px(8.)).max(px(160.))
+}
+
+/// A floating menu's frame: the overlay ground, a hairline, the floating
+/// radius and the elevation's shadow. The panels above only add layout.
+fn menu_surface(id: &'static str, cx: &App) -> Stateful<gpui::Div> {
+    let theme = cx.theme();
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .rounded(theme.radius(Radius::Lg))
+        .border_1()
+        .border_color(theme.colors.border)
+        .bg(theme.colors.overlay)
+        .shadow(theme.elevation(crate::ui::dtk::theme::Elevation::Floating))
+        .text_color(theme.colors.fg)
+}
+
+/// Places a menu hanging from `bounds` over the conversation: above the card
+/// when the room is above it, below when it is not, never off the window.
+fn float_panel(bounds: Bounds<Pixels>, panel: impl IntoElement, window: &mut Window) -> AnyElement {
+    let viewport = window.viewport_size();
+    let above = bounds.origin.y > viewport.height - bounds.bottom();
+    let anchored = if above {
+        anchored()
+            .anchor(Anchor::BottomLeft)
+            .attach(bounds, Anchor::TopLeft)
+    } else {
+        anchored()
+            .anchor(Anchor::TopLeft)
+            .attach(bounds, Anchor::BottomLeft)
+    }
+    .snap_to_window_with_margin(px(8.))
+    .child(panel);
+    deferred(anchored).with_priority(1).into_any_element()
+}
+
+/// A usage bar: the sunken track and the accent fill, as wide as its column.
+fn progress_bar(fraction: f32, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    div()
+        .h(px(4.))
+        .w_full()
+        .rounded_full()
+        .overflow_hidden()
+        .bg(theme.colors.sunken)
+        .child(
+            div()
+                .h_full()
+                .w(relative(fraction.clamp(0., 1.)))
+                .rounded_full()
+                .bg(theme.colors.accent),
+        )
+        .into_any_element()
+}
+
+/// The context ring: the share of the model's window the last turn used, as a
+/// short arc over a faint full circle. Without a window to be full of, the
+/// caller draws a quiet outline instead.
+fn context_ring(fraction: f32, cx: &App) -> AnyElement {
+    let track = cx.theme().colors.fg_subtle.opacity(0.35);
+    let fill = cx.theme().colors.accent;
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let center = point(
+                bounds.origin.x + bounds.size.width / 2.,
+                bounds.origin.y + bounds.size.height / 2.,
+            );
+            let radius = (bounds.size.width.min(bounds.size.height) / 2.) - px(1.5);
+            if radius <= px(0.) {
+                return;
+            }
+            let mut circle = |color, from: f32, sweep: f32| {
+                let mut path = PathBuilder::stroke(px(2.));
+                let start = from;
+                let end = from + sweep;
+                let at = |angle: f32| {
+                    point(
+                        center.x + radius * angle.cos(),
+                        center.y + radius * angle.sin(),
+                    )
+                };
+                path.move_to(at(start));
+                if sweep >= TAU - 0.001 {
+                    path.arc_to(
+                        point(radius, radius),
+                        px(0.),
+                        false,
+                        true,
+                        at(start + std::f32::consts::PI),
+                    );
+                    path.arc_to(point(radius, radius), px(0.), false, true, at(start));
+                } else {
+                    path.arc_to(
+                        point(radius, radius),
+                        px(0.),
+                        sweep > std::f32::consts::PI,
+                        true,
+                        at(end),
+                    );
+                }
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, color);
+                }
+            };
+            circle(track, -std::f32::consts::FRAC_PI_2, TAU);
+            if fraction > 0.001 {
+                circle(
+                    fill,
+                    -std::f32::consts::FRAC_PI_2,
+                    TAU * fraction.clamp(0., 1.),
+                );
+            }
+        },
+    )
+    .size(px(22.))
+    .into_any_element()
+}
+
+/// The dress and the code highlighter every markdown row draws with, built
+/// once per syntax palette rather than per frame: a code block reuses its
+/// highlights only while the highlighter is the same `Arc`.
+type CodeHighlighter = Arc<dyn Fn(&CodeBlock) -> Vec<(Range<usize>, HighlightStyle)> + Send + Sync>;
+
+#[derive(Clone)]
+struct MarkdownParts {
+    syntax: Syntax,
+    style: TextViewStyle,
+    highlighter: CodeHighlighter,
+}
+
+fn build_markdown_parts(cx: &App) -> MarkdownParts {
+    let theme = cx.theme();
+    let colors = &theme.colors;
+    let syntax = colors.syntax.clone();
+    let mono = theme.mono_family.clone();
+    let code_block = gpui::StyleRefinement::default()
+        .font_family(mono)
+        .text_size(theme.text_size(TextSize::Sm));
+    let style = TextViewStyle::default()
+        .with_foreground(colors.fg)
+        .with_muted_foreground(colors.fg_muted)
+        .with_link(colors.link)
+        .with_selection(colors.selection)
+        .with_code_background(colors.sunken)
+        .with_border(colors.border)
+        .with_paragraph_gap(rems(0.6))
+        .with_inline_code(HighlightStyle {
+            background_color: Some(colors.sunken),
+            ..Default::default()
+        })
+        .with_code_block(code_block)
+        .with_dark(theme.mode() == crate::ui::dtk::theme::Mode::Dark);
+    let ink = syntax.clone();
+    let highlighter: CodeHighlighter =
+        Arc::new(move |block| code_styles(block.code().as_ref(), &ink));
+    MarkdownParts {
+        syntax,
+        style,
+        highlighter,
+    }
+}
+
+/// The thinking row while a turn has said nothing yet: a spinner and the
+/// panel's own word for it.
+fn thinking_row(cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_1()
+        .child(
+            dtk_gpui::widgets::Spinner::new("chat-thinking")
+                .size(14.)
+                .into_any_element(),
+        )
+        .child(
+            div()
+                .text_size(theme.text_size(TextSize::Sm))
+                .text_color(theme.colors.fg_muted)
+                .child(t("ai.chat.streaming")),
+        )
+        .into_any_element()
+}
+
+/// A step's mark: what state the call is in, in one glyph. An interrupted
+/// call never got an answer, so it wears the failed mark rather than
+/// pretending to still be working.
+fn step_mark(status: ToolCallStatus, cx: &App) -> AnyElement {
+    let colors = &cx.theme().colors;
+    let (icon, ink) = match status {
+        ToolCallStatus::Running => (IconName::LoaderCircle, colors.fg_subtle),
+        ToolCallStatus::Completed => (IconName::Check, colors.success),
+        ToolCallStatus::Failed | ToolCallStatus::Interrupted => (IconName::X, colors.danger),
+    };
+    div()
+        .flex_none()
+        .size(px(16.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(Icon::new(icon).size(IconSize::Xs).color(ink))
+        .into_any_element()
+}
+
+/// Syntax colors for a fenced code block, when no full grammar is compiled in:
+/// a small scanner that knows comments, strings, numbers, keywords, types,
+/// constants, calls and punctuation, colored with the code theme the reader
+/// picked. Ranges are byte spans into `code` and never overlap.
+fn code_styles(code: &str, syntax: &Syntax) -> Vec<(Range<usize>, HighlightStyle)> {
+    const KEYWORDS: &[&str] = &[
+        "as",
+        "async",
+        "await",
+        "break",
+        "case",
+        "catch",
+        "class",
+        "const",
+        "continue",
+        "defer",
+        "def",
+        "do",
+        "else",
+        "enum",
+        "except",
+        "export",
+        "extends",
+        "false",
+        "final",
+        "finally",
+        "fn",
+        "for",
+        "from",
+        "func",
+        "function",
+        "go",
+        "if",
+        "impl",
+        "implements",
+        "import",
+        "in",
+        "instanceof",
+        "interface",
+        "is",
+        "lambda",
+        "let",
+        "loop",
+        "map",
+        "match",
+        "mod",
+        "move",
+        "mut",
+        "namespace",
+        "new",
+        "nil",
+        "none",
+        "not",
+        "null",
+        "or",
+        "package",
+        "pass",
+        "pub",
+        "public",
+        "private",
+        "protected",
+        "raise",
+        "range",
+        "return",
+        "self",
+        "static",
+        "struct",
+        "super",
+        "switch",
+        "throw",
+        "trait",
+        "true",
+        "try",
+        "type",
+        "typedef",
+        "typeof",
+        "union",
+        "unsafe",
+        "use",
+        "var",
+        "virtual",
+        "void",
+        "where",
+        "while",
+        "with",
+        "yield",
+    ];
+    let mut spans: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+    let bytes = code.as_bytes();
+    let mut i = 0usize;
+    let color = |ink: gpui::Hsla| HighlightStyle {
+        color: Some(ink),
+        ..Default::default()
+    };
+    let push = |spans: &mut Vec<(Range<usize>, HighlightStyle)>, range: Range<usize>, ink| {
+        if range.start < range.end {
+            spans.push((range, color(ink)));
+        }
+    };
+    while i < bytes.len() {
+        let byte = bytes[i];
+        // Block comments, kept across lines.
+        if code[i..].starts_with("/*") {
+            let end = code[i + 2..]
+                .find("*/")
+                .map(|at| i + 2 + at + 2)
+                .unwrap_or(bytes.len());
+            push(&mut spans, i..end, syntax.comment);
+            i = end;
+            continue;
+        }
+        // Line comments: // and a # that opens a line or follows whitespace.
+        if code[i..].starts_with("//")
+            || (byte == b'#'
+                && code[..i]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|ch: char| ch.is_whitespace()))
+        {
+            let end = code[i..].find('\n').map(|at| i + at).unwrap_or(bytes.len());
+            push(&mut spans, i..end, syntax.comment);
+            i = end;
+            continue;
+        }
+        // Strings, including the template quotes and CJK text inside them.
+        if byte == b'"' || byte == b'\'' || byte == b'`' {
+            let quote = byte;
+            let mut end = i + 1;
+            let mut escaped = false;
+            while end < bytes.len() {
+                let next = bytes[end];
+                if escaped {
+                    escaped = false;
+                } else if next == b'\\' {
+                    escaped = true;
+                } else if next == quote {
+                    end += 1;
+                    break;
+                }
+                end += 1;
+            }
+            let end = end.min(bytes.len());
+            push(&mut spans, i..end, syntax.string);
+            i = end;
+            continue;
+        }
+        // Numbers: a run of digits, dots and hex letters.
+        if byte.is_ascii_digit() {
+            let start = i;
+            let mut end = i + 1;
+            while end < bytes.len()
+                && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'.' || bytes[end] == b'_')
+            {
+                end += 1;
+            }
+            push(&mut spans, start..end, syntax.number);
+            i = end;
+            continue;
+        }
+        // Identifiers, classified by what surrounds them.
+        if byte.is_ascii_alphabetic() || byte == b'_' {
+            let start = i;
+            let mut end = i + 1;
+            while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
+                end += 1;
+            }
+            let word = &code[start..end];
+            let after_dot = code[..start].ends_with('.');
+            let before = code[..start].chars().next_back();
+            let next = code[end..].chars().find(|ch| !ch.is_whitespace());
+            let mut ink = syntax.variable;
+            if KEYWORDS.contains(&word.to_lowercase().as_str()) {
+                ink = syntax.keyword;
+            } else if before == Some('#') || after_dot {
+                ink = syntax.property;
+            } else if next == Some('(') {
+                ink = syntax.function;
+            } else if word
+                .chars()
+                .all(|ch| ch.is_ascii_uppercase() || ch == '_' || ch.is_ascii_digit())
+                && word.chars().any(|ch| ch.is_ascii_uppercase())
+            {
+                ink = syntax.constant;
+            } else if word
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_uppercase())
+            {
+                ink = syntax.type_name;
+            }
+            push(&mut spans, start..end, ink);
+            i = end;
+            continue;
+        }
+        // Operators and punctuation, so a line reads as code rather than as
+        // prose even when every word is a plain identifier.
+        if b"+-*/%=<>!&|^~?:".contains(&byte) {
+            push(&mut spans, i..i + 1, syntax.operator);
+            i += 1;
+            continue;
+        }
+        if b"(){}[];,.".contains(&byte) {
+            push(&mut spans, i..i + 1, syntax.punctuation);
+            i += 1;
+            continue;
+        }
+        i += 1;
+    }
+    spans
 }
 
 /// Wraps `child` and records its laid-out bounds in `slot`, so a menu it opens
@@ -3481,10 +4151,11 @@ fn row_element(
     weak: &WeakEntity<ChatView>,
     index: usize,
     window: &mut Window,
+    markdown: &MarkdownParts,
     cx: &mut App,
 ) -> AnyElement {
     match model {
-        RowModel::Message(message) => message_row(message, weak, index, window, cx),
+        RowModel::Message(message) => message_row(message, weak, index, window, markdown, cx),
         RowModel::Approval(request) => approval_card(request, weak, window, cx),
         RowModel::Error(error) => error_card(error, weak, cx),
         RowModel::Compacted(info) => compacted_note(&info, cx),
@@ -3501,12 +4172,13 @@ fn message_row(
     weak: &WeakEntity<ChatView>,
     index: usize,
     window: &mut Window,
+    markdown: &MarkdownParts,
     cx: &mut App,
 ) -> AnyElement {
     if message.user {
         user_block(message, weak, index, cx)
     } else {
-        assistant_block(message, weak, index, window, cx)
+        assistant_block(message, weak, index, window, markdown, cx)
     }
 }
 
@@ -3591,6 +4263,7 @@ fn assistant_block(
     weak: &WeakEntity<ChatView>,
     index: usize,
     window: &mut Window,
+    markdown: &MarkdownParts,
     cx: &mut App,
 ) -> AnyElement {
     let streaming = message.streaming;
@@ -3615,24 +4288,43 @@ fn assistant_block(
                 steps.into_any_element()
             }
             TranscriptRow::Text { text, live } => {
-                let theme = cx.theme();
+                let base = cx.theme().text_size(TextSize::Base);
+                let ink = cx.theme().colors.fg;
+                let id = gpui::ElementId::from(SharedString::from(format!(
+                    "chat-md-{index}-{row_index}"
+                )));
+                let initial = text.clone();
+                let state = window.use_keyed_state((id, "state"), cx, move |_window, cx| {
+                    TextViewState::markdown(&initial, cx)
+                });
+                // An extension appends in place; a replacement (another
+                // session's row under the same key) swaps the whole document.
+                state.update(cx, |state, cx| state.set_text(text, cx));
+                let mut text_view = TextView::new(&state)
+                    .style(markdown.style.clone())
+                    .selectable(true)
+                    .shared_code_block_highlighter(markdown.highlighter.clone());
+                if *live {
+                    // The answer arriving: words reach full color as they
+                    // land, the way a streaming turn reads in the design.
+                    text_view = text_view.motion(
+                        TextViewMotion::default()
+                            .with_stream_fade(std::time::Duration::from_millis(280))
+                            .with_stream_fade_stagger(std::time::Duration::from_millis(10)),
+                    );
+                }
                 div()
                     .w_full()
-                    .text_size(theme.text_size(TextSize::Base))
+                    .text_size(base)
                     .line_height(relative(1.6))
-                    .text_color(theme.colors.fg)
-                    .child(StreamingMarkdown::new(
-                        SharedString::from(format!("chat-md-{index}-{row_index}")),
-                        text.clone(),
-                        *live,
-                    ))
+                    .text_color(ink)
+                    .child(text_view)
                     .into_any_element()
             }
         });
     }
     if streaming && message.rows.is_empty() {
-        block = block
-            .child(ThinkingIndicator::new(("chat-waiting", index)).label(t("ai.chat.streaming")));
+        block = block.child(thinking_row(cx));
     }
     if !streaming && !message.content.is_empty() {
         block = block.child(tail_row(&message, weak, index, cx));
@@ -3903,13 +4595,6 @@ fn tool_call(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let status = match call.status {
-        ToolCallStatus::Running => StepState::Working,
-        ToolCallStatus::Completed => StepState::Done,
-        // An interrupted call never got an answer; it wears the failed mark
-        // rather than pretending to still be working.
-        ToolCallStatus::Failed | ToolCallStatus::Interrupted => StepState::Failed,
-    };
     let id = gpui::ElementId::from(SharedString::from(format!(
         "chat-tool-{message_index}-{}",
         call.id
@@ -3917,7 +4602,7 @@ fn tool_call(
     let opens = !call.args.is_null() || call.result_summary.is_some();
     let state = window.use_keyed_state((id.clone(), "open"), cx, |_, _| false);
     let open = *state.read(cx);
-    let mark = step_mark((id.clone(), "mark").into(), status, window, cx);
+    let mark = step_mark(call.status, cx);
     let theme = cx.theme();
     let colors = &theme.colors;
     let facts = step_facts(call);
@@ -4287,6 +4972,7 @@ fn reasoning_block(
     if opened {
         block = block.child(
             div()
+                .w_full()
                 .pl_4()
                 .ml_3()
                 .border_l_1()
@@ -4294,11 +4980,8 @@ fn reasoning_block(
                 .py_1()
                 .text_size(theme.text_size(TextSize::Xs))
                 .text_color(colors.fg_muted)
-                .child(StreamingText::new(
-                    (key, "text"),
-                    reasoning.to_owned(),
-                    streaming,
-                )),
+                .whitespace_normal()
+                .child(reasoning.to_owned()),
         );
     }
     block.into_any_element()
@@ -4517,15 +5200,14 @@ fn history_row(
         }
     };
     let stamp = timestamp_of(&session.updated_at).map(|at| relative_label(at, cx));
-    // While this row's title is being edited, the cell carries the library's
-    // field instead of the text.
-    let editing = chat
+    // While this row's title is being edited, the cell carries the field
+    // instead of the text.
+    let renaming = chat
         .history
         .as_ref()
         .and_then(|history| history.renaming.as_ref())
-        .filter(|(renaming, _)| renaming == &session.id)
-        .map(|(_, editing)| editing.clone());
-    let title_cell: AnyElement = if let Some(editing) = editing {
+        .filter(|renaming| renaming.id == session.id);
+    let title_cell: AnyElement = if let Some(renaming) = renaming {
         let escape = {
             let weak = weak.clone();
             move |event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App| {
@@ -4546,7 +5228,7 @@ fn history_row(
             // caret.
             .on_click(|_, _, cx| cx.stop_propagation())
             .on_key_down(escape)
-            .children(editing.read(cx).field().map(|field| Input::new(&field)))
+            .child(Input::new(&renaming.input).size(ControlSize::Sm))
             .into_any_element()
     } else {
         div()
@@ -4591,7 +5273,7 @@ fn history_row(
                 .on_click(begin),
         )
         .child(
-            IconButton::new((id.clone(), "delete"), IconName::Trash2)
+            IconButton::new((id.clone(), "delete"), IconName::Trash)
                 .variant(ButtonVariant::Ghost)
                 .size(ControlSize::Sm)
                 .tooltip(t("ai.chat.delete"))
@@ -4603,11 +5285,20 @@ fn history_row(
 
 /// The `/` commands the composer offers. Each one acts on the panel rather
 /// than on the text, so Enter cannot also send it.
-fn starter_commands() -> Vec<Choice> {
+fn starter_commands() -> Vec<SlashCommand> {
     vec![
-        Choice::new("new", t("ai.chat.new_chat")),
-        Choice::new("history", t("ai.chat.history")),
-        Choice::new("clear", t("ai.chat.clear")),
+        SlashCommand {
+            value: "new",
+            label: t("ai.chat.new_chat"),
+        },
+        SlashCommand {
+            value: "history",
+            label: t("ai.chat.history"),
+        },
+        SlashCommand {
+            value: "clear",
+            label: t("ai.chat.clear"),
+        },
     ]
 }
 
@@ -4633,9 +5324,13 @@ fn timestamp_of(stamp: &str) -> Option<jiff::Timestamp> {
 /// How long ago `at` was, in the chrome's language. Computed when the row is
 /// drawn rather than left to a ticking element: a self-repainting clock inside
 /// a row that is not laid out again leaves its previous string's pixels beside
-/// the new one, and nothing here needs a literal tick.
-fn relative_label(at: jiff::Timestamp, cx: &App) -> String {
-    relative_text(cx, at, jiff::Timestamp::now()).to_string()
+/// the new one, and nothing here needs a literal tick. The units are the event
+/// ring's — one vocabulary for every age the shell prints.
+fn relative_label(at: jiff::Timestamp, _cx: &App) -> String {
+    let now = jiff::Timestamp::now();
+    let now_ms = u64::try_from(now.as_millisecond()).unwrap_or(0);
+    let at_ms = u64::try_from(at.as_millisecond()).unwrap_or(0);
+    crate::events::age(now_ms, at_ms)
 }
 
 /// How long a tool call took, in the units a card can show.
