@@ -50,7 +50,7 @@ rmcp = { version = "2.2", default-features = true, features = ["transport-io"] }
 # rides the same gpui-pre snapshot, so an entity crosses the seam as-is.
 # Pinned while the re-shell lands; the facade's crates are consumed from
 # their git source (they are path deps inside it and publish nowhere).
-dtk-gpui = { git = "file:///home/zero/deeprs/dtk-gpui", rev = "aa7b93905963b74c45731d6ab14400ba26805b85" }
+dtk-gpui = { git = "file:///home/zero/deeprs/dtk-gpui", rev = "ac54ffc609d5a6b3ea3cdf0ab286f4485f22ce75" }
 gpui-kit = "0.11.0"
 jiff = "0.2"
 
