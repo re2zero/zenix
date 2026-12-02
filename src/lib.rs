@@ -48,6 +48,7 @@ pub mod mcp;
 pub mod platform;
 pub mod plugins;
 pub mod provider;
+pub(crate) mod pulse;
 pub mod review;
 pub mod single_instance;
 pub mod sys;
@@ -140,19 +141,14 @@ pub fn run() {
             ui::windows::open_shell_window(cx, first_target).expect("failed to open window");
 
             // A second launch asks this process for one more window, or for
-            // a running one to be raised. The receiver is crossbeam, so the
-            // blocking read runs on the background executor and a fresh
-            // clone carries each ask.
+            // a running one to be raised. The receiver is crossbeam; its
+            // blocking read runs on a thread of its own (`crate::pulse`), not
+            // on an executor worker, so it cannot starve the window's own
+            // background work.
+            let mut second_launch = pulse::awaitable(second_launch_rx);
             cx.spawn(async move |cx| {
-                loop {
-                    let rx = second_launch_rx.clone();
-                    let signal = cx
-                        .background_executor()
-                        .spawn(async move { rx.recv() })
-                        .await;
-                    let Ok(signal) = signal else {
-                        break;
-                    };
+                use futures::StreamExt as _;
+                while let Some(signal) = second_launch.next().await {
                     let handled = match signal {
                         single_instance::Signal::Open(target) => {
                             cx.update(|cx| ui::windows::open_shell_window(cx, target).map(|_| ()))

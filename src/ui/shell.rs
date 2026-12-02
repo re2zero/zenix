@@ -241,16 +241,13 @@ impl Root {
 
         // The reader thread never touches GPUI: it pulses this foreground
         // task, which pulls the state and repaints. Nothing polls the daemon.
+        // The wait itself runs off the executor's worker pool (see
+        // `crate::pulse`): a blocked worker here starves every other
+        // background task the window has.
+        let mut pulses = crate::pulse::awaitable(pulses);
         let pulses = cx.spawn(async move |root, cx| {
-            loop {
-                let pulses = pulses.clone();
-                let alive = cx
-                    .background_executor()
-                    .spawn(async move { pulses.recv().is_ok() })
-                    .await;
-                if !alive {
-                    break;
-                }
+            use futures::StreamExt as _;
+            while pulses.next().await.is_some() {
                 if root.update(cx, |root, cx| root.pull(cx)).is_err() {
                     break;
                 }
@@ -510,22 +507,17 @@ impl Root {
     }
 
     /// Wake on a host's pulse and read its cache, without polling: the same
-    /// shape the daemon's own reader takes.
+    /// shape the daemon's own reader takes. The blocking wait runs on the
+    /// channel's own thread (`crate::pulse`), never on an executor worker.
     fn follow(
         cx: &mut Context<Self>,
         pulses: crossbeam_channel::Receiver<()>,
         read: fn(&mut Self, &mut Context<Self>),
     ) -> Task<()> {
+        let mut pulses = crate::pulse::awaitable(pulses);
         cx.spawn(async move |root, cx| {
-            loop {
-                let pulses = pulses.clone();
-                let alive = cx
-                    .background_executor()
-                    .spawn(async move { pulses.recv().is_ok() })
-                    .await;
-                if !alive {
-                    break;
-                }
+            use futures::StreamExt as _;
+            while pulses.next().await.is_some() {
                 if root.update(cx, read).is_err() {
                     break;
                 }

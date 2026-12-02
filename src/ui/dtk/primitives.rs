@@ -8,7 +8,7 @@ use gpui::{
     AnyElement, AnyView, App, Div, ElementId, Entity, FocusHandle, Global, Hsla,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, RenderOnce, Role,
     SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Subscription, WeakEntity,
-    Window, actions, anchored, div, prelude::*, radians,
+    Window, actions, div, prelude::*, radians,
 };
 
 /// The icon vocabulary rides with the primitives, at the path the shell's
@@ -343,7 +343,13 @@ impl RenderOnce for Backdrop {
                     .into_iter()
                     .map(|child| div().relative().occlude().child(child)),
             );
-        anchored().position(gpui::Point::default()).child(layer)
+        // The layer positions itself against the window's frame (the shell's
+        // root is `relative`). It is not wrapped in `anchored()`: an anchored
+        // box is sized by its child, so a `size_full()` child resolves against
+        // a zero-sized box at the window origin and the scrim and its card
+        // collapse into the top-left corner (R2-2's drive caught it on every
+        // modal).
+        layer
     }
 }
 
@@ -498,5 +504,42 @@ impl Render for Tooltip {
                     }),
             );
         div().pt(theme.cursor_offset()).child(body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Empty, Point, TestAppContext, point, px, size};
+
+    /// A backdrop fills the window it sits in and centers its card there. It
+    /// used to wrap its layer in `anchored()`, whose box is sized by its child:
+    /// the `size_full()` layer then resolved against a zero-sized box at the
+    /// window origin, and every modal (palette, settings, review, confirm)
+    /// collapsed into the top-left corner.
+    #[gpui::test]
+    fn a_backdrop_centers_its_child_in_the_window(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            super::super::theme::Theme::install(
+                cx,
+                super::super::theme::Mode::Dark,
+                super::super::theme::Palette::dark(),
+                super::super::theme::Density::Comfortable,
+            );
+        });
+        let (_, cx) = cx.add_window_view(|_, _| Empty);
+        cx.draw(Point::default(), size(px(800.), px(600.)), |_, _| {
+            div().relative().size_full().child(
+                Backdrop::new("backdrop-test").child(
+                    div()
+                        .debug_selector(|| "backdrop-card".to_string())
+                        .size(px(200.)),
+                ),
+            )
+        });
+        let card = cx
+            .debug_bounds("backdrop-card")
+            .expect("the card is laid out");
+        assert_eq!(card.center(), point(px(400.), px(300.)));
     }
 }
