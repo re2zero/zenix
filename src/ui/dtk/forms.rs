@@ -148,6 +148,14 @@ impl TextInput {
         &self.focus
     }
 
+    /// The caret's box in window coordinates, once it has been painted; the
+    /// IME's candidate window anchors here.
+    pub fn caret_bounds(&self, cx: &App) -> Option<Bounds<Pixels>> {
+        let state = self.state.read(cx);
+        let cursor = state.cursor();
+        state.range_to_bounds(&(cursor..cursor))
+    }
+
     /// The editing engine, for a frame that draws it.
     pub(crate) fn state(&self) -> &Entity<InputState> {
         &self.state

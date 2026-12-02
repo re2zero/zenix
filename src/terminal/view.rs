@@ -19,8 +19,8 @@ use gpui::*;
 use gpui::prelude::FluentBuilder as _;
 // The chrome's accent, which a focused pane's card takes: the terminal palette
 // has no accent of its own that matches the shell around it.
-use ely_core::forms::{Input, InputEvent, TextInput};
-use ely_core::theme::{ActiveTheme as _, ControlSize};
+use crate::ui::dtk::forms::{Input, InputEvent, TextInput};
+use crate::ui::dtk::theme::{ActiveTheme as _, ControlSize};
 use herdr_client::ConnectOptions;
 use herdr_client::Method;
 use herdr_client::protocol::{
@@ -1728,7 +1728,7 @@ impl TerminalView {
                         move |_, window, cx| {
                             let state = ime_input.read(cx);
                             if state.focus().is_focused(window) {
-                                ime::push_spot(state.caret_bounds(), window, cx);
+                                ime::push_spot(state.caret_bounds(cx), window, cx);
                             }
                         },
                         |_, _, _, _| {},
