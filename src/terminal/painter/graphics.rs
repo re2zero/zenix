@@ -42,7 +42,7 @@ impl CellSeparator {
         self,
         top_left: Point<Pixels>,
         bottom_right: Point<Pixels>,
-    ) -> gpui::Result<Path<Pixels>> {
+    ) -> gpui::Result<Path> {
         let (left, top, right, bottom) = (top_left.x, top_left.y, bottom_right.x, bottom_right.y);
         let middle = (top + bottom) / 2.;
         let width = right - left;

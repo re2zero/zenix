@@ -13,8 +13,8 @@ herdr-protocol = { path = "vendor/herdr-protocol" }
 # GPUI itself (the `gpui-pre` snapshot the component library pins) and its
 # platform backends. The library draws on the same snapshot, so an entity
 # crosses the seam without a translation type.
-gpui = { package = "gpui-pre", version = "=0.3.10" }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.10", features = [
+gpui = { package = "gpui-pre", version = "=0.3.14" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = [
     "font-kit",
     "wayland",
     "x11",
@@ -50,23 +50,23 @@ rmcp = { version = "2.2", default-features = true, features = ["transport-io"] }
 # an entity crosses the seam without a translation type. The three crates
 # named here are the ones the window reads directly; the rest arrive through
 # them as their own dependencies require.
-ely-core = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "30c66fe1d5d23db769a6c834b771d054d7f288cf", features = [
+ely-core = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "0f9d1c7e3430573ab4ded61881aec956bf65dde6", features = [
     "fonts",
     "platform",
 ] }
-ely-chat = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "30c66fe1d5d23db769a6c834b771d054d7f288cf" }
-ely-agent = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "30c66fe1d5d23db769a6c834b771d054d7f288cf" }
+ely-chat = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "0f9d1c7e3430573ab4ded61881aec956bf65dde6" }
+ely-agent = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "0f9d1c7e3430573ab4ded61881aec956bf65dde6" }
 # The settings surface's own pieces (U3-1): the section/row vocabulary the
 # design's pages are made of, and the appearance controls (mode, accent).
-ely-settings = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "30c66fe1d5d23db769a6c834b771d054d7f288cf" }
+ely-settings = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "0f9d1c7e3430573ab4ded61881aec956bf65dde6" }
 jiff = "0.2"
 
 [dev-dependencies]
 # Tests need GPUI's test support (headless windows, painted-frame inspection).
 # Resolver 2 keeps this off the production dependency graph. The component
 # library's own test entry rides on the same feature.
-gpui = { package = "gpui-pre", version = "=0.3.10", features = ["test-support"] }
-ely-core = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "30c66fe1d5d23db769a6c834b771d054d7f288cf", features = [
+gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
+ely-core = { git = "file:///home/zero/zero/up/Ely-GPUI-Components", rev = "0f9d1c7e3430573ab4ded61881aec956bf65dde6", features = [
     "test-support",
 ] }
 

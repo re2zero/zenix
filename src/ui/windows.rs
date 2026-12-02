@@ -109,7 +109,7 @@ pub(crate) fn window_options(cx: &App, target: &ConnectTarget) -> WindowOptions 
             size: window_size,
         })
     } else {
-        WindowBounds::centered(window_size, cx)
+        WindowBounds::centered(None, window_size, cx)
     };
     let titlebar = TitlebarOptions {
         title: Some(window_title(target).into()),
