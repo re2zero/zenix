@@ -127,6 +127,9 @@ pub fn run() {
             // The stored config decides the chrome's mode and the locale
             // before anything is drawn, so the first frame is already right.
             config::init(cx);
+            // The DTK side of the re-shell: the gpui-kit systems, the DTK
+            // palette and the library locales, dressed from the same config.
+            ui::theme::init_dtk(cx);
             // The prompt templates the orchestrator sends, seeded to the config
             // directory and cached; without this the embedded copy is used and
             // an edited `prompts/orchestrator.md` would never be read.

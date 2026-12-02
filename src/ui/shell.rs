@@ -2377,11 +2377,17 @@ impl Render for Root {
             Some(overlay) => frame.child(overlay),
             None => frame,
         };
-        if let Some(confirm) = self.confirm.as_ref() {
+        let frame = if let Some(confirm) = self.confirm.as_ref() {
             frame.child(confirm::overlay(confirm, root, window, cx))
         } else {
             frame
-        }
+        };
+        // The dtk frame is the window's own skin now: the system's corner
+        // radius, a 1px border drawn over the content and the deepin-kwin
+        // decoration suppression — the `top_level` mode also re-syncs the
+        // radius when the system setting moves. Everything zenix draws, the
+        // transitional ely chrome included, lives inside its clip.
+        dtk_gpui::widgets::WindowFrame::new("window-frame", frame).top_level()
     }
 }
 

@@ -361,6 +361,39 @@ struct Installed(Option<(ThemeSettings, Mode)>);
 
 impl Global for Installed {}
 
+/// Install the DTK side of the re-shell: gpui-kit's component systems, the
+/// DTK palette resolved from the stored appearance, the system's font config,
+/// the locale the library's own strings speak, and the icon state. Runs once
+/// at startup, after the config is loaded, so the first frame is already in
+/// the right mode; `sync` below keeps dressing the transitional ely chrome
+/// until the re-shell replaces it.
+pub fn init_dtk(cx: &mut App) {
+    use dtk_gpui::icons::DtkIconState;
+    use dtk_gpui::theme::{ColorType, DtkTheme, FontConfig, SizeMode};
+
+    gpui_kit::init(cx);
+    let mode = {
+        let appearance = config::get(cx).appearance.clone();
+        ThemeSettings::from_config(&appearance).mode
+    };
+    let resolved = mode.resolve(cx.window_appearance().into());
+    DtkTheme::init_with_size_mode(
+        cx,
+        match resolved {
+            Mode::Light => ColorType::Light,
+            Mode::Dark => ColorType::Dark,
+        },
+        SizeMode::Normal,
+    );
+    // The DTK rule is the system's own UI face — deepin names it through the
+    // `.SystemUIFont` mapping — and zenix sets no face of its own. The
+    // terminal keeps naming its mono face where its cells need the advance.
+    DtkTheme::set_font(cx, FontConfig::system());
+    let locale = config::get(cx).appearance.locale.clone();
+    dtk_gpui::widgets::i18n::set_locale(&locale);
+    DtkIconState::init(cx);
+}
+
 /// Dress the component library in the config's appearance.
 ///
 /// Called from the config's apply path, which runs once at startup before the

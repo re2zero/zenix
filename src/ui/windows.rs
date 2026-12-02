@@ -13,7 +13,6 @@ use std::path::PathBuf;
 
 use gpui::*;
 
-use ely_core::shell::guard_close;
 use ely_core::theme::ActiveTheme;
 
 use herdr_client::ConnectTarget;
@@ -120,7 +119,14 @@ pub(crate) fn window_options(cx: &App, target: &ConnectTarget) -> WindowOptions 
         window_bounds: Some(window_bounds),
         window_min_size: Some(size(px(640.), px(400.))),
         titlebar: Some(titlebar),
+        // 0.3.14 writes this verbatim as X11's WM_CLASS; without it the
+        // window carries no class (the taskbar cannot group it and the
+        // drive scripts cannot find it).
+        app_id: Some(String::from("zenix")),
         window_decorations: Some(WindowDecorations::Client),
+        // The dtk frame rounds the corners; the surface must be ARGB or the
+        // radius shows the platform's opaque square behind it.
+        window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     }
 }
@@ -228,7 +234,7 @@ pub(crate) fn remember_window_geometry(window: &Window, target: &ConnectTarget) 
 /// construction, before the shell exists — a close can arrive before the
 /// first paint.
 pub(crate) fn install_close_guard(window: &mut Window, cx: &mut App, target: ConnectTarget) {
-    guard_close(window, cx, move |window, _cx| {
+    window.on_window_should_close(cx, move |window, _cx| {
         remember_window_geometry(window, &target);
         true
     });
